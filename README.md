@@ -38,3 +38,36 @@ python -m vehicle_detection.cli track --source path/to/video.mp4 --detector-back
 ## Storage & Hosting Strategy (Hybrid)
 - **GitHub (Git):** Source code (`src/`), configs (`configs/`), Colab workbench (`notebooks/`), unit tests (`tests/`), and documentation (`docs/`).
 - **Hugging Face Hub:** Large binary artifacts — trained weights (`best.pt`, `species_convnext_tiny.pt`), curated military vehicle datasets, and demo `.mp4` videos (excluded from Git via `.gitignore`).
+
+## References, Datasets & Copyrights
+
+> **Notice:** This repository contains source code, configuration files, and evaluation summaries only. External datasets and stock videos are **not** redistributed here and remain the property of their respective copyright holders.
+
+### 1. VEDAI (Vehicle Detection in Aerial Imagery) — *Used in Phase 1 Baseline*
+- **Source:** https://downloads.greyc.fr/vedai/
+- **Copyright & Ownership:** © Sébastien Razakarivony and Frédéric Jurie, GREYC Laboratory (Université de Caen Normandie / CNRS).
+- **License / Terms of Use:** Provided free of charge strictly for **academic research, personal experimentation, and teaching purposes**. Commercial and/or industrial use is prohibited without explicit permission from the authors.
+- **Citation:**
+  ```bibtex
+  @article{razakarivony2016vehicle,
+    title={Vehicle detection in aerial imagery: A small target detection benchmark},
+    author={Razakarivony, S{\'e}bastien and Jurie, Fr{\'e}d{\'e}ric},
+    journal={Journal of Visual Communication and Image Representation},
+    volume={34},
+    pages={187--203},
+    year={2016},
+    publisher={Elsevier}
+  }
+  ```
+
+### 2. Sample Aerial Highway Test Footage — *Used in Phase 1 Tracking Evaluation*
+- **Asset:** `mixkit-highway-with-cars-in-an-overhead-aerial-view-49853-full-hd.mp4`
+- **Source & License:** Mixkit (Envato) — [Mixkit Stock Video Free License](https://mixkit.co/license/#videoFree). Raw video files are excluded from this repository (`.gitignore`) and are not redistributed as standalone stock assets.
+
+### 3. Supported External OBB Benchmarks (Optional / Phase 2 Mappers in `configs/taxonomy.yaml`)
+- **DOTA:** Gui-Song Xia et al., *"DOTA: A Large-Scale Dataset for Object Detection in Aerial Images"*, CVPR 2018 (and Jian Ding et al., IEEE TPAMI 2021). Subject to the official DOTA dataset terms of use (academic/research use).
+- **FAIR1M:** Xian Sun et al., *"FAIR1M: A Benchmark Dataset for Fine-grained Object Recognition in High-Resolution Remote Sensing Imagery"*, ISPRS JPRS 2022. Subject to the official FAIR1M terms of use.
+
+### 4. Core Open-Source Frameworks
+- **Ultralytics YOLO11-OBB & BoT-SORT:** https://github.com/ultralytics/ultralytics (AGPL-3.0 / Enterprise License).
+- **PyTorch Image Models (`timm`):** https://github.com/huggingface/pytorch-image-models (Apache-2.0 License).

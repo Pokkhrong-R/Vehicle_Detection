@@ -132,3 +132,18 @@ flowchart TD
 1. **เติม Dataset รถทหารมุมมองโดรน (OBB):** คัดกรอง Dataset ที่มีคลาสภาคพื้นดินจริง (`tank`, `apc`, `ifv`, `artillery`, `military_truck`, `humvee`) เพื่อเติม 4 คลาสทหารให้ครบ 6 Coarse Classes แล้วเทรน 60–100 Epochs
 2. **เทรน Species Classifier (`ConvNeXt-Tiny`):** สกัด Upright Crops (128×128) จาก Dataset 6 คลาส ผนวกกับชุดภาพรถทหารเพื่อแทนที่ `MockSpeciesClassifier`
 3. **Hybrid Hosting:** เก็บโค้ด/เอกสารบน **GitHub (Private)** และเก็บ Weights (`best.pt`, `species_convnext_tiny.pt`) + Curated Datasets บน **Hugging Face Hub (Private)**
+
+---
+
+## 7. เอกสารอ้างอิงและลิขสิทธิ์ชุดข้อมูล (References & Dataset Copyrights)
+
+1. **VEDAI (Vehicle Detection in Aerial Imagery):**
+   * **แหล่งที่มา:** https://downloads.greyc.fr/vedai/
+   * **ลิขสิทธิ์และเงื่อนไขการใช้งาน:** © Sébastien Razakarivony & Frédéric Jurie (GREYC Laboratory, Université de Caen Normandie / CNRS) — อนุญาตให้ใช้งานเฉพาะเพื่อ **การวิจัยทางวิชาการ การทดลองส่วนบุคคล และการเรียนการสอน** (ไม่อนุญาตให้ใช้งานเชิงพาณิชย์/อุตสาหกรรมโดยไม่ได้รับอนุญาต)
+   * **การอ้างอิง (Citation):** Razakarivony, S., & Jurie, F. (2016). *Vehicle detection in aerial imagery: A small target detection benchmark*. Journal of Visual Communication and Image Representation, 34, 187–203.
+2. **วิดีโอทดสอบทางด่วนมุมสูง (Mixkit Stock Video):**
+   * **ไฟล์อ้างอิง:** `mixkit-highway-with-cars-in-an-overhead-aerial-view-49853-full-hd.mp4`
+   * **ลิขสิทธิ์:** Mixkit (Envato) — [Mixkit Stock Video Free License](https://mixkit.co/license/#videoFree) (ไม่แจกจ่ายไฟล์วิดีโอต้นฉบับใน Repository นี้)
+3. **ชุดข้อมูล OBB ที่รองรับใน Mapper (Phase 2):**
+   * **DOTA:** Xia et al. (CVPR 2018) / Ding et al. (IEEE TPAMI 2021)
+   * **FAIR1M:** Sun et al. (ISPRS JPRS 2022)
