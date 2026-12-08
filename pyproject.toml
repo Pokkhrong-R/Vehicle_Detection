@@ -21,6 +21,12 @@ ml = [
     "timm>=1.0.0",
     "pillow>=10.0.0",
 ]
+data = [
+    "huggingface_hub>=0.24.0",
+    "kagglehub>=0.3.0",
+    "roboflow>=1.1.0",
+    "pillow>=10.0.0",
+]
 sahi = [
     "sahi>=0.11.18",
 ]

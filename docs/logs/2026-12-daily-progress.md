@@ -18,7 +18,7 @@
 
 | ระดับความสำคัญ | ขอบเขตงานในเดือนธันวาคม 2026 |
 | :--- | :--- |
-| **🎯 Core (Must-Have)** | 1. พัฒนา Package สถาปัตยกรรม 2-Level OBB + BoT-SORT CMC + Colab Workbench + เทรน **Phase 1 Civilian Baseline (VEDAI)** (`✅`)<br>2. ปรับจูน Tracking/Voting (`P2 Hardening`: ลด 1-frame noise, ล็อก `coarse_name` ตรง `fine_species`), ตั้งค่า **Git Repo** และจัดทำเอกสาร Baseline Report (`✅`)<br>3. คัดหาและ Audit ชุดข้อมูล **รถทหารมุมมองโดรน (OBB)** เพื่อเติม 4 คลาสทหาร (`military_utility`, `armored_wheeled`, `armored_tracked`, `artillery_missile`) ให้ครบ 6 Coarse Classes<br>4. เทรน **Phase 2 YOLO11-OBB (ครบ 6 คลาส)** บน Colab T4/L4 (60–100 Epochs + Early Stopping)<br>5. สกัด Upright Rotated Crops (128×128) + เทรน **Fine-Grained Species Classifier** (`ConvNeXt-Tiny`) แทน `mock`<br>6. ทดสอบ End-to-End Video Tracking ด้วยโมเดลจริงทั้ง 2 ด่าน, อัปโหลด Weights ขึ้น **Hugging Face Hub** และสรุปรายงาน Phase 2 |
+| **🎯 Core (Must-Have)** | 1. พัฒนา Package สถาปัตยกรรม 2-Level OBB + BoT-SORT CMC + Colab Workbench + เทรน **Phase 1 Civilian Baseline (VEDAI)** (`✅`)<br>2. ปรับจูน Tracking/Voting (`P2 Hardening`), ตั้งค่า **GitHub Repo**, จัดทำเอกสาร Baseline Report และสร้าง **Colab-First Multi-Source OBB Data Pipeline** (ปรับ Taxonomy 6 คลาสสมดุล + SAM `hbb2obb` + pHash Dedup + Visual QC + Private HF Archive) (`✅`)<br>3. รัน Pull + Inspect + SAM `hbb2obb` + Assemble ชุดข้อมูล 6 แหล่งบน Colab GPU และตรวจสอบ Visual QC Grid ก่อนเทรน<br>4. เทรน **Phase 2 YOLO11-OBB (ครบ 6 คลาสสมดุล)** บน Colab T4/L4 (60–100 Epochs + Early Stopping)<br>5. สกัด Upright Rotated Crops (128×128) จาก `fine_labels_manifest.jsonl` + เทรน **Fine-Grained Species Classifier** (`ConvNeXt-Tiny`) แทน `mock`<br>6. ทดสอบ End-to-End Video Tracking ด้วยโมเดลจริงทั้ง 2 ด่าน, อัปโหลด Weights ขึ้น **Hugging Face Hub** และสรุปรายงาน Phase 2 |
 | **✨ Stretch (Nice-to-Have)** | • Export ONNX FP16 (Cell 3.2) + ทำตาราง Benchmark ความเร็ว (FPS / Latency / VRAM)<br>• ทดลอง SAHI / Tiled Inference สำหรับฟุตเทจโดรนบินสูงมาก<br>• เปรียบเทียบ Classifier Backbone (`convnext_tiny` vs `efficientnet_b0`)<br>• สร้าง Local Web Demo สำหรับอัปโหลดวิดีโอ/ภาพทดสอบบนเครื่อง<br>• เชื่อมต่อ Telemetry CSV / Geo-estimation Plugin เบื้องต้น |
 
 ---
@@ -33,8 +33,8 @@
 
 | วันที่ | วัน | ประเภท | แผนงานประจำวัน | ผลลัพธ์ที่คาดหวัง (Deliverables) | สถานะ |
 | :--- | :---: | :---: | :--- | :--- | :---: |
-| **08 ธ.ค.** | อ. | Core | พัฒนา Package + Colab Workbench ครบวงจร, เทรน VEDAI Baseline (`mAP50=0.853`), ทดสอบ Mixkit Video, แก้ P2 Tracking/Voting (12/12 Tests), จัดทำ Report/Daily Log & Init Git | [2026-12-08-vehicle-detection-baseline-report.md](../reports/2026-12-08-vehicle-detection-baseline-report.md), ไฟล์ Log นี้, Local Git Repo | ✅ |
-| **09 ธ.ค.** | พ. | Core | Push โค้ดขึ้น GitHub (Private) + อัปเดต Colab ให้ดึงโค้ดด้วย `git pull` + รัน Re-verify P2 บนคลิป Mixkit + ค้นหา Dataset รถทหาร OBB (Roboflow Universe / DOTA / FAIR1M) | Repo บน GitHub + ผล Re-verify ปลอด 1-frame noise + รายชื่อ Dataset รถทหารที่ผ่านเกณฑ์ | 📋 |
+| **08 ธ.ค.** | อ. | Core | Phase 1 VEDAI Baseline (`mAP50=0.853`), Mixkit Video Tracking, P2 Hardening, Push GitHub, และสร้าง **Colab-First Multi-Source OBB Pipeline** (6 คลาสสมดุล + SAM `hbb2obb` + Missing-Label Guard + pHash Dedup + Seeded Cap + Visual QC + Private HF Archive, 18/18 Tests) | [2026-12-08-vehicle-detection-baseline-report.md](../reports/2026-12-08-vehicle-detection-baseline-report.md), `configs/datasets.yaml`, 5 Data Pipeline Modules, Colab Workbench v2, GitHub Repo | ✅ |
+| **09 ธ.ค.** | พ. | Core | รัน Colab Cell `1.1` → `2.1` (Pull 6 แหล่ง) → `2.2` (Inspection Report) → `2.3` (SAM `hbb2obb`) → `2.4` (Assemble + Visual QC Grid) → `2.5` (Upload `processed_obb.tar` ขึ้น Private HF Dataset) + Re-verify P2 บนคลิป Mixkit | `inspection_report.json`, `visual_qc_grid.jpg`, `processed_obb.tar` บน Private HF Dataset | 📋 |
 | **10 ธ.ค.** | พฤ. | 🏖️ วันหยุด | *(วันรัฐธรรมนูญ — ยืดหยุ่น)* พักผ่อน หรือคัดเลือก/ตรวจสอบ `data.yaml` ของ Dataset รถทหารเพิ่มเติม | — | 📋 |
 | **11 ธ.ค.** | ศ. | 🛡️ Buffer | เคลียร์งานค้าง + ทดสอบดึงและ Map Dataset รถทหารใน Cell 2.2 + 2.4 พร้อมเช็ก `[AUDIT]` ครบ 6 คลาส (`unmatched_imgs=0`, `bad_cols={}`) | Dataset 6 คลาสพร้อมเทรนบน `/content/data` + Mapping Profile ผ่าน Audit | 📋 |
 
@@ -83,19 +83,24 @@
   * ดำเนินการ **P2 Hardening** แก้ไขปัญหาที่พบจากผล Tracking จริง:
     * ซิงก์ `coarse_name` กับ `fine_species` ที่ล็อกแล้วใน [species_classifier.py](../../src/vehicle_detection/classifier/species_classifier.py) และใช้ Majority Vote ใน [video_pipeline.py](../../src/vehicle_detection/pipeline/video_pipeline.py)
     * เพิ่ม `output.min_track_frames: 3`, ปรับ `detector.conf: 0.35`, `min_crop_px: 20`, `min_sharpness: 15.0` ใน [pipeline.yaml](../../configs/pipeline.yaml)
-  * จัดทำรายงาน Phase 1 Baseline ([2026-12-08-vehicle-detection-baseline-report.md](../reports/2026-12-08-vehicle-detection-baseline-report.md)), แผน Daily Progress นี้, อัปเดต `.gitignore` และเตรียม Local Git Repository
+  * จัดทำรายงาน Phase 1 Baseline ([2026-12-08-vehicle-detection-baseline-report.md](../reports/2026-12-08-vehicle-detection-baseline-report.md)), แผน Daily Progress นี้, เพิ่ม Dataset Copyrights/Citations ใน `README.md`, และ Push ขึ้น GitHub (`Pokkhrong-R/Vehicle_Detection`)
+  * **รอบบ่าย — สร้างระบบ Colab-First Multi-Source OBB Data Pipeline:**
+    * ปรับ Stage 1 Taxonomy ใน [taxonomy.yaml](../../configs/taxonomy.yaml) เป็น **6 คลาสหลักสมดุล** (`0: civilian_light`, `1: civilian_heavy`, `2: military_utility`, `3: armored_vehicle`, `4: artillery_missile`, `5: heavy_construction`) — ยุบ `armored_wheeled` + `armored_tracked` ลด Label Noise จาก `AFV`/`APC/IFV`, แยก `heavy_construction` (`Excavator`/`MCV`) เป็น Hard-Negative ชัดเจน และคง `Truck Tractor` ไว้ใน `civilian_heavy`
+    * สร้าง [datasets.yaml](../../configs/datasets.yaml) ตั้งค่าแหล่งข้อมูล 6 ชุด (Group A: VEDAI 512, FAIR1M, Kaggle Aerial OBB | Group B: Roboflow `mv_detection-fecl`, `mil-det`, `mvrsd_dataset`) พร้อม `max_images` cap แบบสุ่มล็อก seed และ Private HF Dataset sync
+    * เขียนโมดูล Data Pipeline ครบชุด: [pull_datasets.py](../../src/vehicle_detection/data/pull_datasets.py), [inspect_datasets.py](../../src/vehicle_detection/data/inspect_datasets.py), [convert_hbb2obb.py](../../src/vehicle_detection/data/convert_hbb2obb.py) (รองรับ `rfonod/hbb2obb`, เก็บรถมุม `0°/90°` จริง, ปฏิเสธเฉพาะ exact HBB fallback และมี Missing-Label Guard `mask_objects`/`drop_image`/`warn`), [assemble_obb_dataset.py](../../src/vehicle_detection/data/assemble_obb_dataset.py) (pHash Dedup + Seeded Cap + `fine_labels_manifest.jsonl`), [visual_qc.py](../../src/vehicle_detection/data/visual_qc.py) และอัปเดต [extract_rotated_crops.py](../../src/vehicle_detection/data/extract_rotated_crops.py) โหมด `--manifest`
+    * อัปเดต [colab_workbench.ipynb](../../notebooks/colab_workbench.ipynb) ให้ `git clone/pull` จาก GitHub ตรงลง `/content/` และรัน Cell `2.1`–`2.5` ครบวงจร
 * **ผลลัพธ์ / ตัวชี้วัด (Metrics & Artifacts):**
   * **VEDAI Audit:** `1,246` ภาพ RGB (`1,060` train / `186` val), `3,531` OBBs (`civilian_light`: 3,034, `civilian_heavy`: 497), `unmatched_imgs=0`, `bad_cols={}`
   * **YOLO11s-OBB (30 Epochs / ~29.4 นาที บน T4):** **Best mAP50 = `0.853`** (Ep 25), **Best mAP50-95 = `0.425`** (Ep 24), Final Precision = `0.862`, Recall = `0.791` | Confusion Matrix: `civilian_light` **94%**, `civilian_heavy` **80%**
   * **Video Tracking (Mixkit 339 เฟรม):** จับและติดตามรถต่อเนื่องยาว **50–108 เฟรม** (`max_det_conf` 0.70–0.81)
-  * **Unit Tests:** ผ่านครบ **12 / 12 tests**
+  * **Unit Tests:** ผ่านครบ **18 / 18 tests** (เพิ่ม [test_data_pipeline.py](../../tests/test_data_pipeline.py) 6 เคสใหม่ ครอบคลุม Format Inspection, SAM Post-Filter + Missing-Label Mask/Drop, Genuine `0°` Preservation, pHash Dedup, Seeded `max_images` Cap, Visual QC และ Stage 2 Manifest Handoff)
   * **Artifacts:** `best.pt` (18.93 MB), `results.png`, `confusion_matrix_normalized.png`, `val_batch0_pred.jpg`, `tracked_frame_sample.jpg`, `*_tracked.mp4` (51.63 MB), `*_tracks_summary.csv`
 * **ปัญหา / อุปสรรค (Blockers & Notes):**
-  * ชุดข้อมูล Roboflow (`military-xmb2h/military-drone-detection`) และ Kaggle (`militaryaircraftdetectiondataset`) ที่ลองดึงในรอบแรกเป็นคลาส **เครื่องบิน/โดรน** ไม่ใช่ยานพาหนะภาคพื้นดิน — ระบบ Data Audit ดักจับได้ก่อนเสีย GPU Quota แต่ยังต้องหาชุดข้อมูลรถทหารภาคพื้นดินมุมมองโดรนเพิ่มในวันพรุ่งนี้
-  * `colab-mcp` `run_code_cell` มี timeout ~30 วินาที จึงควรรัน Video Tracking คลิปยาวบนหน้า Colab โดยตรง
+  * ชุดข้อมูล Roboflow (`military-xmb2h/military-drone-detection`) และ Kaggle (`militaryaircraftdetectiondataset`) ในรอบแรกเป็นเครื่องบิน/โดรน จึงเปลี่ยนมาใช้แผน Multi-Source Assembly (6 แหล่ง) + SAM `hbb2obb` พร้อม Inspection Step ก่อนรวมข้อมูล
+  * `colab-mcp` `run_code_cell` มี timeout ~30 วินาที จึงควรรัน Video Tracking คลิปยาวและ SAM `hbb2obb` บนหน้า Colab โดยตรง
 * **แผนสำหรับวันพรุ่งนี้ (Next Steps — พุธ 09 ธ.ค.):**
-  * Push โค้ดขึ้น GitHub (Private) เพื่อซิงก์เข้า Colab ด้วย `git pull` แทนการอัปไฟล์เข้า Drive ทีละตัว
-  * รัน Re-verify โค้ด P2 บนคลิป Mixkit และค้นหา/คัดกรอง Dataset รถทหาร OBB ภาคพื้นดิน
+  * ใส่ `ROBOFLOW_API_KEY` และ `HF_TOKEN` ใน Colab Secrets แล้วรัน Cell `1.1` → `2.1` → `2.2` เพื่อตรวจจำนวนภาพ/คลาสจริงของทั้ง 6 แหล่งข้อมูล
+  * รัน Cell `2.3` (`hbb2obb`) → `2.4` (Assemble + ตรวจ Visual QC Grid 24 ภาพ) → `2.5` (อัปโหลด `processed_obb.tar` ขึ้น Private HF Dataset)
 
 ---
 

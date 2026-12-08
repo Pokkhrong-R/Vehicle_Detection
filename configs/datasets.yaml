@@ -1,0 +1,110 @@
+# Colab-First Multi-Source Data Acquisition & Preprocessing Configuration
+# Pulls directly into Colab local SSD (/content/raw_data) for fast I/O,
+# runs inspection + SAM hbb2obb + pHash dedup + Visual QC, then persists
+# processed_obb.tar to a Private Hugging Face Dataset repository.
+
+workspace:
+  raw_root: /content/raw_data
+  converted_root: /content/converted_obb
+  processed_root: /content/processed_obb
+  crops_root: /content/classifier_crops
+
+sources:
+  # --- Group A: True Aerial OBB (Civilian + Hard-Negative heavy_construction) ---
+  - name: vedai_512
+    enabled: true
+    group: A
+    provider: vedai_url
+    mapping_profile: vedai
+    max_images: null
+    urls:
+      annotations: https://downloads.greyc.fr/vedai/Annotations512.tar
+      images_parts:
+        - https://downloads.greyc.fr/vedai/Vehicules512.tar.001
+        - https://downloads.greyc.fr/vedai/Vehicules512.tar.002
+
+  - name: fair1m
+    enabled: true
+    group: A
+    provider: huggingface
+    repo_id: blanchon/FAIR1M
+    fallback_kaggle_slug: huseyincavus/fair1m-dataset
+    mapping_profile: fair1m
+    max_images: 4000          # Seeded random cap to keep civilian/military ratio balanced
+
+  - name: aerial_vehicle_obb
+    enabled: true
+    group: A
+    provider: kaggle
+    kaggle_slug: redzapdos123/aerial-vehicle-obb-dataset
+    mapping_profile: aerial_vehicle_obb
+    max_images: 3000          # Seeded random cap (~30k raw images -> sample 3k to avoid overwhelming military)
+
+  # --- Group B: Aerial Military Vehicles (Roboflow; auto-latest version) ---
+  - name: mv_detection_fecl
+    enabled: true
+    group: B
+    provider: roboflow
+    workspace: mvddetection
+    project: mv_detection-fecl
+    version: latest
+    export_format: yolov8
+    mapping_profile: mv_detection_fecl
+    max_images: null
+
+  - name: mil_det
+    enabled: true
+    group: B
+    provider: roboflow
+    workspace: uavmildec
+    project: mil-det
+    version: latest
+    export_format: yolov8
+    mapping_profile: mil_det
+    max_images: null
+
+  - name: mvrsd_dataset
+    enabled: true
+    group: B
+    provider: roboflow
+    workspace: musayev04-tutamail-com
+    project: mvrsd_dataset
+    version: latest
+    export_format: yolov8
+    mapping_profile: mvrsd
+    max_images: null
+
+# Auto HBB-to-OBB conversion settings (rfonod/hbb2obb, SAM-based)
+hbb2obb:
+  sam_model: sam2.1_b         # T4 (16GB): sam2.1_b | L4/A100: sam2.1_l
+  device: cuda
+  min_side_px: 20.0           # Warn & drop boxes with short side < 20px (noisy orientation)
+  min_area_ratio: 0.15        # Reject collapsed SAM masks (obb_area / hbb_area < 0.15)
+  max_area_ratio: 1.35        # Reject runaway SAM masks (obb_area / hbb_area > 1.35)
+  reject_axis_aligned_fallback: true  # Reject only exact HBB-coordinate fallback (keeps genuine 0/90 deg vehicles)
+  on_dropped_boxes: mask_objects      # warn | drop_image | mask_objects (prevents Missing Label FN penalty)
+  warn_dropped_per_image: 2           # Log warning (or drop image if mode=drop_image) when >= N boxes dropped
+
+# Assembly, Deduplication & Split
+assembly:
+  train_ratio: 0.80
+  val_ratio: 0.15
+  test_ratio: 0.05
+  seed: 42
+  phash_max_distance: 4       # Hamming distance <= 4 treated as duplicate image
+  keep_empty_images: false    # Drop images with 0 kept target vehicles
+  imbalance_warn_ratio: 0.05  # Warn if any coarse class has < 5% of mean class count
+
+# Visual QC
+visual_qc:
+  num_samples: 24
+  cols: 4
+  tile_size: 480
+
+# Permanent Storage (Private Hugging Face Dataset)
+storage:
+  provider: huggingface
+  repo_id: ""                 # e.g. "Pokkhrong-R/vehicle-detection-obb-processed"
+  private: true
+  archive_name: processed_obb.tar
+  token_env: HF_TOKEN

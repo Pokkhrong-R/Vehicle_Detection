@@ -57,7 +57,7 @@ def test_end_to_end_pipeline_smoke(tmp_path: Path):
     with open(summary.csv_output, "r", encoding="utf-8") as f:
         rows = list(csv.DictReader(f))
     assert len(rows) == 2
-    assert {r["coarse_name"] for r in rows} == {"civilian_light", "armored_tracked"}
+    assert {r["coarse_name"] for r in rows} == {"civilian_light", "armored_vehicle"}
     assert all(r["species_locked"] == "True" for r in rows)
 
 

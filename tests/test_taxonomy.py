@@ -15,9 +15,11 @@ def test_taxonomy_loads_6_coarse_and_16_fine():
     assert tax.num_coarse == 6
     assert tax.num_fine == 16
     assert tax.coarse_name(0) == "civilian_light"
-    assert tax.coarse_name(4) == "armored_tracked"
-    assert "mbt_tank" in tax.fine_species_for_coarse("armored_tracked")
-    assert "heavy_construction" in tax.fine_species_for_coarse("civilian_heavy")
+    assert tax.coarse_name(3) == "armored_vehicle"
+    assert tax.coarse_name(5) == "heavy_construction"
+    assert "mbt_tank" in tax.fine_species_for_coarse("armored_vehicle")
+    assert "apc_wheeled" in tax.fine_species_for_coarse("armored_vehicle")
+    assert "heavy_construction" in tax.fine_species_for_coarse("heavy_construction")
 
 
 def test_dataset_label_mapping():
@@ -27,9 +29,29 @@ def test_dataset_label_mapping():
         "civilian_heavy",
         "truck_cargo",
     )
+    assert tax.map_dataset_label("fair1m", "Truck Tractor") == (
+        1,
+        "civilian_heavy",
+        "truck_cargo",
+    )
+    assert tax.map_dataset_label("fair1m", "Excavator") == (
+        5,
+        "heavy_construction",
+        "heavy_construction",
+    )
+    assert tax.map_dataset_label("mvrsd", "MCV") == (
+        5,
+        "heavy_construction",
+        "heavy_construction",
+    )
+    assert tax.map_dataset_label("mvrsd", "AFV") == (
+        3,
+        "armored_vehicle",
+        None,
+    )
     assert tax.map_dataset_label("military_generic", "MBT") == (
-        4,
-        "armored_tracked",
+        3,
+        "armored_vehicle",
         "mbt_tank",
     )
     assert tax.map_dataset_label("dota", "plane") is None
@@ -91,7 +113,7 @@ def test_remap_roboflow_obb_rejects_hbb(tmp_path: Path):
     assert stats.objects_kept == 1
     assert stats.hbb_rejected == 1
     assert stats.objects_skipped == 1
-    assert stats.per_coarse_counts == {"armored_tracked": 1}
+    assert stats.per_coarse_counts == {"armored_vehicle": 1}
     out_lines = (lbl_out / "img1.txt").read_text(encoding="utf-8").strip().splitlines()
     assert len(out_lines) == 1
-    assert out_lines[0].startswith("4 ")
+    assert out_lines[0].startswith("3 ")

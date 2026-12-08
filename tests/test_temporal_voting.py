@@ -22,7 +22,7 @@ def test_temporal_voting_locks_after_min_votes_and_restricts_coarse():
     # Feed noisy out-of-coarse class 'sedan' alongside in-coarse 'mbt_tank'
     d1 = agg.update(
         track_id=7,
-        coarse_name="armored_tracked",
+        coarse_name="armored_vehicle",
         probs={"sedan": 0.7, "mbt_tank": 0.25, "ifv_apc_tracked": 0.05},
         frame_idx=0,
     )
@@ -38,7 +38,7 @@ def test_temporal_voting_locks_after_min_votes_and_restricts_coarse():
     # Frame 5: second vote locks 'mbt_tank' (and ignores 'sedan' due to coarse restriction)
     d2 = agg.update(
         track_id=7,
-        coarse_name="armored_tracked",
+        coarse_name="armored_vehicle",
         probs={"mbt_tank": 0.9, "ifv_apc_tracked": 0.1},
         frame_idx=5,
     )

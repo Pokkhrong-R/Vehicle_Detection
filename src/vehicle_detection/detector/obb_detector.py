@@ -117,7 +117,7 @@ class MockOBBDetector(BaseOBBDetector):
         step = self._frame_count
         self._frame_count += 1
 
-        # Simulate two moving vehicles: one civilian_light and one armored_tracked
+        # Simulate two moving vehicles: one civilian_light and one armored_vehicle
         cx1 = min(w - 50.0, 80.0 + step * 6.0)
         cy1 = h * 0.35
         cx2 = max(50.0, w - 90.0 - step * 4.0)
@@ -141,8 +141,8 @@ class MockOBBDetector(BaseOBBDetector):
                 width=84.0,
                 height=44.0,
                 angle_rad=2.85,
-                coarse_id=4,
-                coarse_name=self.taxonomy.coarse_name(4),
+                coarse_id=3,
+                coarse_name=self.taxonomy.coarse_name(3),
                 conf=0.92,
                 track_id=2,
             ),
