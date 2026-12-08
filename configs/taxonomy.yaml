@@ -1,0 +1,93 @@
+# 2-Level Vehicle Species Taxonomy for Drone-View Detection & Tracking
+# Level 1 (Coarse): Used by YOLO11-OBB detector for high recall across altitudes
+# Level 2 (Fine-grained): Used by Track-Level Classifier + Temporal Voting
+
+coarse_classes:
+  0:
+    name: civilian_light
+    color_bgr: [255, 191, 0]       # Deep Sky Blue
+    fine_species:
+      - sedan
+      - suv_van
+      - pickup
+  1:
+    name: civilian_heavy
+    color_bgr: [0, 165, 255]       # Orange
+    fine_species:
+      - truck_cargo
+      - bus
+      - heavy_construction         # Hard negative buffer against tracked military vehicles
+  2:
+    name: military_utility
+    color_bgr: [0, 200, 100]       # Olive / Green
+    fine_species:
+      - ltv_humvee
+      - military_truck
+      - fuel_logistics
+  3:
+    name: armored_wheeled
+    color_bgr: [0, 215, 255]       # Gold
+    fine_species:
+      - apc_wheeled
+      - ifv_wheeled
+      - mrap
+  4:
+    name: armored_tracked
+    color_bgr: [50, 50, 255]       # Red
+    fine_species:
+      - mbt_tank
+      - ifv_apc_tracked
+  5:
+    name: artillery_missile
+    color_bgr: [220, 40, 220]      # Magenta
+    fine_species:
+      - sph_artillery
+      - mlrs_sam
+
+# Public Dataset Label Mapping -> Coarse & Fine-grained Taxonomy
+# Keys are lowercase source labels; values specify coarse_name and optional fine_species.
+dataset_mappings:
+  fair1m:
+    small car: {coarse: civilian_light, fine: sedan}
+    van: {coarse: civilian_light, fine: suv_van}
+    bus: {coarse: civilian_heavy, fine: bus}
+    cargo truck: {coarse: civilian_heavy, fine: truck_cargo}
+    dump truck: {coarse: civilian_heavy, fine: truck_cargo}
+    tractor: {coarse: civilian_heavy, fine: heavy_construction}
+    trailer: {coarse: civilian_heavy, fine: truck_cargo}
+    truck tractor: {coarse: civilian_heavy, fine: truck_cargo}
+    excavator: {coarse: civilian_heavy, fine: heavy_construction}
+    other-vehicle: {coarse: civilian_light, fine: null}
+
+  dota:
+    small-vehicle: {coarse: civilian_light, fine: null}
+    large-vehicle: {coarse: civilian_heavy, fine: truck_cargo}
+
+  vedai:
+    car: {coarse: civilian_light, fine: sedan}
+    pickup: {coarse: civilian_light, fine: pickup}
+    camping car: {coarse: civilian_light, fine: suv_van}
+    van: {coarse: civilian_light, fine: suv_van}
+    truck: {coarse: civilian_heavy, fine: truck_cargo}
+    tractor: {coarse: civilian_heavy, fine: heavy_construction}
+    other: {coarse: civilian_light, fine: null}
+
+  military_generic:
+    humvee: {coarse: military_utility, fine: ltv_humvee}
+    ltv: {coarse: military_utility, fine: ltv_humvee}
+    military_truck: {coarse: military_utility, fine: military_truck}
+    fuel_truck: {coarse: military_utility, fine: fuel_logistics}
+    apc: {coarse: armored_wheeled, fine: apc_wheeled}
+    btr: {coarse: armored_wheeled, fine: apc_wheeled}
+    stryker: {coarse: armored_wheeled, fine: ifv_wheeled}
+    mrap: {coarse: armored_wheeled, fine: mrap}
+    tank: {coarse: armored_tracked, fine: mbt_tank}
+    mbt: {coarse: armored_tracked, fine: mbt_tank}
+    bmp: {coarse: armored_tracked, fine: ifv_apc_tracked}
+    ifv: {coarse: armored_tracked, fine: ifv_apc_tracked}
+    bradley: {coarse: armored_tracked, fine: ifv_apc_tracked}
+    artillery: {coarse: artillery_missile, fine: sph_artillery}
+    sph: {coarse: artillery_missile, fine: sph_artillery}
+    mlrs: {coarse: artillery_missile, fine: mlrs_sam}
+    sam: {coarse: artillery_missile, fine: mlrs_sam}
+    radar: {coarse: artillery_missile, fine: mlrs_sam}

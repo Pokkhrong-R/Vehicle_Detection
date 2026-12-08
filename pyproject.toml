@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "vehicle-detection"
+version = "0.1.0"
+description = "Drone-view civilian & military vehicle species detection and tracking with YOLO11-OBB"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.24.0",
+    "opencv-python>=4.8.0",
+    "pyyaml>=6.0",
+]
+
+[project.optional-dependencies]
+ml = [
+    "torch>=2.1.0",
+    "ultralytics>=8.3.0",
+    "timm>=1.0.0",
+    "pillow>=10.0.0",
+]
+sahi = [
+    "sahi>=0.11.18",
+]
+dev = [
+    "pytest>=8.0.0",
+]
+
+[project.scripts]
+vehicle-track = "vehicle_detection.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
