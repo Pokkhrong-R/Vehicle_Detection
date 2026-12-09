@@ -11,7 +11,12 @@ from typing import Any, Dict, List, Optional
 
 import yaml
 
-from vehicle_detection.data.map_datasets import VEDAI_CLASS_ID_MAP, parse_dota_line, parse_vedai_line
+from vehicle_detection.data.map_datasets import (
+    VEDAI_CLASS_ID_MAP,
+    parse_dota_line,
+    parse_fair1m_xml,
+    parse_vedai_line,
+)
 from vehicle_detection.taxonomy import Taxonomy
 
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff"}
@@ -104,63 +109,78 @@ def inspect_single_dataset(
         for p in dataset_dir.rglob("*.txt")
         if p.is_file() and p.name.lower() not in {"readme.txt", "classes.txt", "requirements.txt"}
     ]
+    if vedai_co:
+        # Exclude VEDAI split-fold index files (e.g. fold01.txt, annotation512.txt)
+        txt_files = [p for p in txt_files if p.stem.isdigit()]
     report.label_file_count = len(txt_files)
 
-    if not txt_files:
-        # Check if HuggingFace parquet files exist instead of extracted txt
-        parquets = list(dataset_dir.rglob("*.parquet"))
-        if parquets:
-            report.detected_format = "hf_parquet"
-            report.notes.append(
-                f"Found {len(parquets)} .parquet files (needs HF datasets export before mapping)."
-            )
-        else:
-            report.detected_format = "empty"
-            report.notes.append("No annotation .txt files found.")
-        return report
-
-    id_to_name = _load_yolo_names(dataset_dir)
-    fmt_votes: Counter[str] = Counter()
     class_counts: Counter[str] = Counter()
 
-    for txt_path in txt_files:
-        try:
-            lines = txt_path.read_text(encoding="utf-8", errors="ignore").splitlines()
-        except OSError:
-            continue
-        for line in lines:
-            stripped = line.strip()
-            if not stripped or stripped.startswith("imagesource:") or stripped.startswith("gsd:"):
-                continue
-            fmt = _detect_line_format(stripped)
-            if fmt == "empty":
-                continue
-            fmt_votes[fmt] += 1
-            parts = stripped.split()
-            if fmt == "vedai_14col":
-                parsed = parse_vedai_line(stripped)
-                if parsed is not None:
-                    class_counts[parsed[1]] += 1
-                else:
-                    cls_id = int(float(parts[3]))
-                    class_counts[VEDAI_CLASS_ID_MAP.get(cls_id, f"vedai_id_{cls_id}")] += 1
-            elif fmt == "dota_poly":
-                parsed = parse_dota_line(stripped)
-                if parsed is not None:
-                    class_counts[parsed[1]] += 1
-            elif fmt in {"yolo_hbb_5col", "yolo_obb_9col", "yolo_polygon"}:
-                cid = int(float(parts[0]))
-                class_counts[id_to_name.get(cid, f"class_{cid}")] += 1
-
-    if fmt_votes:
-        dominant_fmt, _ = fmt_votes.most_common(1)[0]
-        report.detected_format = dominant_fmt
-        if len(fmt_votes) > 1:
-            report.notes.append(f"Mixed label formats detected: {dict(fmt_votes)}")
+    if not txt_files:
+        xml_files = sorted(p for p in dataset_dir.rglob("*.xml") if p.is_file())
+        if xml_files:
+            report.label_file_count = len(xml_files)
+            report.detected_format = "fair1m_xml"
+            report.needs_hbb2obb = False
+            for xml_path in xml_files:
+                _, _, objs = parse_fair1m_xml(xml_path)
+                for _, raw_name in objs:
+                    class_counts[raw_name] += 1
+        else:
+            # Check if HuggingFace parquet files exist instead of extracted txt
+            parquets = list(dataset_dir.rglob("*.parquet"))
+            if parquets:
+                report.detected_format = "hf_parquet"
+                report.notes.append(
+                    f"Found {len(parquets)} .parquet files (needs HF datasets export before mapping)."
+                )
+            else:
+                report.detected_format = "empty"
+                report.notes.append("No annotation .txt or .xml files found.")
+            return report
     else:
-        report.detected_format = "empty"
+        id_to_name = _load_yolo_names(dataset_dir)
+        fmt_votes: Counter[str] = Counter()
 
-    report.needs_hbb2obb = report.detected_format == "yolo_hbb_5col"
+        for txt_path in txt_files:
+            try:
+                lines = txt_path.read_text(encoding="utf-8", errors="ignore").splitlines()
+            except OSError:
+                continue
+            for line in lines:
+                stripped = line.strip()
+                if not stripped or stripped.startswith("imagesource:") or stripped.startswith("gsd:"):
+                    continue
+                fmt = _detect_line_format(stripped)
+                if fmt == "empty":
+                    continue
+                fmt_votes[fmt] += 1
+                parts = stripped.split()
+                if fmt == "vedai_14col":
+                    parsed = parse_vedai_line(stripped)
+                    if parsed is not None:
+                        class_counts[parsed[1]] += 1
+                    else:
+                        cls_id = int(float(parts[3]))
+                        class_counts[VEDAI_CLASS_ID_MAP.get(cls_id, f"vedai_id_{cls_id}")] += 1
+                elif fmt == "dota_poly":
+                    parsed = parse_dota_line(stripped)
+                    if parsed is not None:
+                        class_counts[parsed[1]] += 1
+                elif fmt in {"yolo_hbb_5col", "yolo_obb_9col", "yolo_polygon"}:
+                    cid = int(float(parts[0]))
+                    class_counts[id_to_name.get(cid, f"class_{cid}")] += 1
+
+        if fmt_votes:
+            dominant_fmt, _ = fmt_votes.most_common(1)[0]
+            report.detected_format = dominant_fmt
+            if len(fmt_votes) > 1:
+                report.notes.append(f"Mixed label formats detected: {dict(fmt_votes)}")
+        else:
+            report.detected_format = "empty"
+
+        report.needs_hbb2obb = report.detected_format == "yolo_hbb_5col"
+
     report.class_counts = dict(sorted(class_counts.items(), key=lambda kv: (-kv[1], kv[0])))
 
     if taxonomy is not None and mapping_profile in taxonomy.dataset_mappings:

@@ -118,6 +118,11 @@ dataset_mappings:
     light-vehicle: {coarse: military_utility, fine: ltv_humvee}
     humvee: {coarse: military_utility, fine: ltv_humvee}
     engineering-vehicle: {coarse: heavy_construction, fine: heavy_construction}
+    engineeer-vehicle: {coarse: heavy_construction, fine: heavy_construction}
+    civilian car: {coarse: civilian_light, fine: null}
+    technical: {coarse: military_utility, fine: null}
+    signal-ewar: {coarse: military_utility, fine: null}
+    aaa: {coarse: artillery_missile, fine: null}
 
   mil_det:
     panzer: {coarse: armored_vehicle, fine: mbt_tank}

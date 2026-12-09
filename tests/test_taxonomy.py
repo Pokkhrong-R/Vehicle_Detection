@@ -54,6 +54,31 @@ def test_dataset_label_mapping():
         "armored_vehicle",
         "mbt_tank",
     )
+    assert tax.map_dataset_label("mv_detection_fecl", "Civilian car") == (
+        0,
+        "civilian_light",
+        None,
+    )
+    assert tax.map_dataset_label("mv_detection_fecl", "Engineeer-vehicle") == (
+        5,
+        "heavy_construction",
+        "heavy_construction",
+    )
+    assert tax.map_dataset_label("mv_detection_fecl", "Technical") == (
+        2,
+        "military_utility",
+        None,
+    )
+    assert tax.map_dataset_label("mv_detection_fecl", "Signal-EWar") == (
+        2,
+        "military_utility",
+        None,
+    )
+    assert tax.map_dataset_label("mv_detection_fecl", "AAA") == (
+        4,
+        "artillery_missile",
+        None,
+    )
     assert tax.map_dataset_label("dota", "plane") is None
 
 

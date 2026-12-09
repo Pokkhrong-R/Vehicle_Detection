@@ -10,7 +10,11 @@ from vehicle_detection.data.assemble_obb_dataset import (
     compute_phash_bits,
     deduplicate_records,
 )
-from vehicle_detection.data.convert_hbb2obb import validate_and_filter_obb_file
+from vehicle_detection.data.convert_hbb2obb import (
+    _split_hbb_and_direct_obb_lines,
+    run_hbb2obb_on_dataset,
+    validate_and_filter_obb_file,
+)
 from vehicle_detection.data.extract_rotated_crops import extract_crops_from_manifest
 from vehicle_detection.data.inspect_datasets import inspect_single_dataset
 from vehicle_detection.data.visual_qc import create_visual_qc_grid
@@ -308,4 +312,138 @@ def test_assemble_respects_seeded_max_images_cap(tmp_path: Path):
     stems_a = sorted(p.name for p in (proc_a / "images").rglob("*.jpg"))
     stems_b = sorted(p.name for p in (proc_b / "images").rglob("*.jpg"))
     assert stems_a == stems_b
+
+
+def test_fair1m_xml_5point_inspect_and_assemble(tmp_path: Path):
+    tax = Taxonomy.from_yaml(TAXONOMY_PATH)
+    raw_root = tmp_path / "raw"
+    conv_root = tmp_path / "converted"
+    proc_root = tmp_path / "processed"
+    fair_dir = raw_root / "fair1m" / "data"
+    _make_textured_image(fair_dir / "images" / "0.tif", seed=77, size=200)
+    (fair_dir / "labelXmls").mkdir(parents=True, exist_ok=True)
+    # 5-point closed polygon where point 5 repeats point 1
+    (fair_dir / "labelXmls" / "0.xml").write_text(
+        """<?xml version="1.0" encoding="utf-8"?>
+<annotation>
+  <source><filename>0.tif</filename></source>
+  <size><width>200</width><height>200</height><depth>3</depth></size>
+  <objects>
+    <object>
+      <possibleresult><name>Cargo Truck</name></possibleresult>
+      <points>
+        <point>40.0,40.0</point>
+        <point>120.0,40.0</point>
+        <point>120.0,80.0</point>
+        <point>40.0,80.0</point>
+        <point>40.0,40.0</point>
+      </points>
+    </object>
+    <object>
+      <possibleresult><name>Liquid Cargo Ship</name></possibleresult>
+      <points>
+        <point>10.0,10.0</point>
+        <point>30.0,10.0</point>
+        <point>30.0,20.0</point>
+        <point>10.0,20.0</point>
+        <point>10.0,10.0</point>
+      </points>
+    </object>
+  </objects>
+</annotation>
+""",
+        encoding="utf-8",
+    )
+
+    rep = inspect_single_dataset("fair1m", raw_root / "fair1m", "fair1m", tax)
+    assert rep.detected_format == "fair1m_xml"
+    assert rep.needs_hbb2obb is False
+    assert rep.mapped_coarse_counts == {"civilian_heavy": 1}
+    assert rep.unmapped_classes == {"Liquid Cargo Ship": 1}
+
+    summary = assemble_obb_dataset(
+        [{"name": "fair1m", "enabled": True, "mapping_profile": "fair1m"}],
+        raw_root,
+        conv_root,
+        proc_root,
+        tax,
+    )
+    assert summary.kept_images == 1
+    assert summary.coarse_counts == {"civilian_heavy": 1}
+    lbl_lines = list((proc_root / "labels").rglob("*.txt"))[0].read_text(encoding="utf-8").strip().splitlines()
+    assert len(lbl_lines) == 1
+    assert len(lbl_lines[0].split()) == 9
+
+
+def test_convert_hbb2obb_polygon_and_checkpoint_resume(tmp_path: Path, monkeypatch):
+    import shutil
+    import subprocess
+
+    raw_dir = tmp_path / "raw_mil"
+    conv_dir = tmp_path / "conv_mil"
+    ckpt_dir = tmp_path / "drive_ckpt"
+
+    # Mixed image 0: 1 HBB line + 1 6-vertex yolo_polygon line
+    # Poly-only image 1: 1 5-vertex yolo_polygon line (must convert directly without SAM)
+    _make_textured_image(raw_dir / "train" / "images" / "img0.jpg", seed=11, size=400)
+    _make_textured_image(raw_dir / "train" / "images" / "img1.jpg", seed=12, size=400)
+    (raw_dir / "train" / "labels").mkdir(parents=True, exist_ok=True)
+    (raw_dir / "data.yaml").write_text("names: ['panzer']\n", encoding="utf-8")
+
+    (raw_dir / "train" / "labels" / "img0.txt").write_text(
+        "0 0.50 0.50 0.20 0.20\n"
+        "0 0.10 0.10 0.20 0.10 0.25 0.15 0.20 0.20 0.10 0.20 0.08 0.15\n",
+        encoding="utf-8",
+    )
+    (raw_dir / "train" / "labels" / "img1.txt").write_text(
+        "0 0.30 0.30 0.45 0.30 0.48 0.40 0.40 0.45 0.30 0.40\n",
+        encoding="utf-8",
+    )
+
+    hbb_l, direct_l = _split_hbb_and_direct_obb_lines(raw_dir / "train" / "labels" / "img0.txt", 400, 400)
+    assert len(hbb_l) == 1
+    assert len(direct_l) == 1 and len(direct_l[0].split()) == 9
+
+    sam_calls = []
+
+    def fake_run(cmd, check=True):
+        sam_calls.append(cmd)
+        lbl_dir = Path(cmd[cmd.index("--labels") + 1])
+        out_dir = Path(cmd[cmd.index("--output") + 1])
+        out_dir.mkdir(parents=True, exist_ok=True)
+        for txt in lbl_dir.glob("*.txt"):
+            # Write rotated OBB for each HBB input
+            (out_dir / txt.name).write_text("0 0.42 0.44 0.58 0.41 0.60 0.56 0.44 0.59\n", encoding="utf-8")
+
+    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/hbb2obb")
+    monkeypatch.setattr(subprocess, "run", fake_run)
+
+    st1 = run_hbb2obb_on_dataset(
+        source_name="mil_det",
+        raw_dataset_dir=raw_dir,
+        converted_dataset_dir=conv_dir,
+        chunk_size=1,
+        checkpoint_dir=ckpt_dir,
+    )
+    assert len(sam_calls) == 1  # SAM invoked ONLY for img0, NOT poly-only img1
+    assert st1.polygon_boxes_converted == 2
+    assert len((conv_dir / "train" / "labels" / "img0.txt").read_text(encoding="utf-8").strip().splitlines()) == 2
+    assert len((conv_dir / "train" / "labels" / "img1.txt").read_text(encoding="utf-8").strip().splitlines()) == 1
+    assert len(list((ckpt_dir / "mil_det").glob("*.tar"))) == 2
+
+    # Simulate Colab VM wipe & resume from Drive checkpoint
+    shutil.rmtree(conv_dir)
+    sam_calls.clear()
+    st2 = run_hbb2obb_on_dataset(
+        source_name="mil_det",
+        raw_dataset_dir=raw_dir,
+        converted_dataset_dir=conv_dir,
+        chunk_size=1,
+        checkpoint_dir=ckpt_dir,
+    )
+    assert st2.files_resumed == 2
+    assert len(sam_calls) == 0
+    assert (conv_dir / "train" / "images" / "img0.jpg").exists()
+    assert (conv_dir / "train" / "images" / "img1.jpg").exists()
+
 

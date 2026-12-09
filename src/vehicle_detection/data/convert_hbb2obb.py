@@ -6,6 +6,7 @@ import argparse
 import json
 import shutil
 import subprocess
+import tarfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
@@ -14,13 +15,17 @@ import cv2
 import numpy as np
 import yaml
 
+from vehicle_detection.data.map_datasets import polygon_norm_to_obb_norm
+
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff"}
 
 
 @dataclass
 class HBB2OBBFilterStats:
     files_processed: int = 0
+    files_resumed: int = 0
     boxes_kept: int = 0
+    polygon_boxes_converted: int = 0
     small_boxes_dropped: int = 0
     area_ratio_dropped: int = 0
     axis_fallback_dropped: int = 0
@@ -234,6 +239,103 @@ def _find_split_dirs(dataset_dir: Path) -> List[Tuple[str, Path, Path]]:
     return splits
 
 
+def _split_hbb_and_direct_obb_lines(
+    label_path: Path, img_w: int, img_h: int
+) -> Tuple[List[str], List[str]]:
+    """Split a mixed YOLO label file into 5-col HBB lines and directly converted 9-col OBB lines.
+
+    Any 9-col OBB or >9-col YOLO-polygon line is converted/kept directly via cv2.minAreaRect
+    so SAM is only invoked on 5-col HBB lines.
+    """
+    hbb_lines: List[str] = []
+    direct_obb_lines: List[str] = []
+    if not label_path.exists():
+        return hbb_lines, direct_obb_lines
+
+    for line in label_path.read_text(encoding="utf-8", errors="ignore").splitlines():
+        parts = line.strip().split()
+        if not parts:
+            continue
+        if len(parts) == 5:
+            try:
+                int(float(parts[0]))
+                [float(v) for v in parts[1:5]]
+            except ValueError:
+                continue
+            hbb_lines.append(" ".join(parts))
+            continue
+
+        if len(parts) >= 9 and (len(parts) - 1) % 2 == 0:
+            try:
+                cls_id = int(float(parts[0]))
+                coords = [float(v) for v in parts[1:]]
+            except ValueError:
+                continue
+            if len(coords) == 8:
+                norm = [min(1.0, max(0.0, v)) for v in coords]
+            else:
+                norm = polygon_norm_to_obb_norm(coords, img_w, img_h)
+            flat = " ".join(f"{float(v):.6f}" for v in norm)
+            direct_obb_lines.append(f"{cls_id} {flat}")
+
+    return hbb_lines, direct_obb_lines
+
+
+def _ensure_image_symlink(src_img: Path, dst_img: Path) -> None:
+    if dst_img.exists() or dst_img.is_symlink():
+        return
+    try:
+        dst_img.symlink_to(src_img.resolve())
+    except OSError:
+        shutil.copy2(src_img, dst_img)
+
+
+def _restore_checkpoints(checkpoint_src_dir: Optional[Path], converted_dataset_dir: Path) -> int:
+    """Restore saved chunk .tar archives from persistent storage (e.g. Drive) into converted_dataset_dir."""
+    if checkpoint_src_dir is None or not checkpoint_src_dir.exists():
+        return 0
+    archives = sorted(checkpoint_src_dir.glob("*.tar"))
+    for tar_path in archives:
+        try:
+            with tarfile.open(tar_path, "r") as tf:
+                tf.extractall(converted_dataset_dir)
+        except (tarfile.TarError, OSError) as exc:
+            print(f"[WARN] Skipping corrupt checkpoint archive {tar_path.name}: {exc}")
+    if archives:
+        print(f"[RESUME] Restored {len(archives)} checkpoint archive(s) from {checkpoint_src_dir}")
+    return len(archives)
+
+
+def _sync_chunk_checkpoint(
+    checkpoint_src_dir: Optional[Path],
+    converted_dataset_dir: Path,
+    split_name: str,
+    chunk_stems: List[Tuple[str, str]],
+) -> None:
+    """Atomically write a single .tar archive per chunk containing converted labels + masked images."""
+    if checkpoint_src_dir is None or not chunk_stems:
+        return
+    checkpoint_src_dir.mkdir(parents=True, exist_ok=True)
+    existing = sorted(checkpoint_src_dir.glob(f"{split_name}_chunk_*.tar"))
+    next_idx = len(existing)
+    tar_path = checkpoint_src_dir / f"{split_name}_chunk_{next_idx:04d}.tar"
+    tmp_tar = checkpoint_src_dir / f".{tar_path.name}.tmp"
+
+    with tarfile.open(tmp_tar, "w") as tf:
+        for yml in converted_dataset_dir.glob("*.yaml"):
+            tf.add(yml, arcname=yml.name)
+        for stem, img_name in chunk_stems:
+            lbl = converted_dataset_dir / split_name / "labels" / f"{stem}.txt"
+            if lbl.exists():
+                tf.add(lbl, arcname=f"{split_name}/labels/{lbl.name}")
+            img = converted_dataset_dir / split_name / "images" / img_name
+            # Only archive real files (e.g. masked images); unmasked files are symlinked on resume
+            if img.exists() and not img.is_symlink():
+                tf.add(img, arcname=f"{split_name}/images/{img.name}")
+
+    tmp_tar.replace(tar_path)
+
+
 def run_hbb2obb_on_dataset(
     source_name: str,
     raw_dataset_dir: Path,
@@ -246,8 +348,10 @@ def run_hbb2obb_on_dataset(
     reject_axis_aligned_fallback: bool = True,
     on_dropped_boxes: str = "mask_objects",
     warn_dropped_per_image: int = 2,
+    chunk_size: int = 500,
+    checkpoint_dir: Optional[Path] = None,
 ) -> HBB2OBBFilterStats:
-    """Invoke rfonod/hbb2obb on every split of an HBB dataset, then apply geometric quality gates."""
+    """Invoke rfonod/hbb2obb in resumable chunks on 5-col HBB lines, converting polygons directly."""
     if shutil.which("hbb2obb") is None:
         raise RuntimeError(
             "CLI 'hbb2obb' not found. Install rfonod/hbb2obb first:\n"
@@ -259,93 +363,168 @@ def run_hbb2obb_on_dataset(
         raise FileNotFoundError(f"No YOLO images/labels split directories found under {raw_dataset_dir}")
 
     converted_dataset_dir.mkdir(parents=True, exist_ok=True)
+    checkpoint_src_dir = (checkpoint_dir / source_name) if checkpoint_dir is not None else None
+    _restore_checkpoints(checkpoint_src_dir, converted_dataset_dir)
+
     # Copy data.yaml so downstream assembly retains source class names
     for yml in raw_dataset_dir.glob("*.yaml"):
         shutil.copy2(yml, converted_dataset_dir / yml.name)
 
     total = HBB2OBBFilterStats()
     for split_name, img_dir, hbb_lbl_dir in splits:
-        tmp_raw_obb = converted_dataset_dir / "_tmp_sam_obb" / split_name
         out_img_dir = converted_dataset_dir / split_name / "images"
         out_lbl_dir = converted_dataset_dir / split_name / "labels"
-        tmp_raw_obb.mkdir(parents=True, exist_ok=True)
         out_img_dir.mkdir(parents=True, exist_ok=True)
         out_lbl_dir.mkdir(parents=True, exist_ok=True)
 
-        cmd = [
-            "hbb2obb",
-            "--images",
-            str(img_dir),
-            "--labels",
-            str(hbb_lbl_dir),
-            "--output",
-            str(tmp_raw_obb),
-            "--model",
-            sam_model,
-            "--device",
-            device,
-            "--format",
-            "yolo",
-        ]
-        print(f"[HBB2OBB] Running SAM ({sam_model}) on {source_name}/{split_name}...")
-        subprocess.run(cmd, check=True)
+        all_imgs = sorted(p for p in img_dir.iterdir() if p.suffix.lower() in IMAGE_EXTS)
+        pending_imgs: List[Path] = []
+        for img_path in all_imgs:
+            out_lbl = out_lbl_dir / f"{img_path.stem}.txt"
+            if out_lbl.exists():
+                _ensure_image_symlink(img_path, out_img_dir / img_path.name)
+                total.files_resumed += 1
+            else:
+                pending_imgs.append(img_path)
 
-        # Filter SAM outputs and symlink images into converted_dataset_dir
-        for img_path in sorted(img_dir.iterdir()):
-            if img_path.suffix.lower() not in IMAGE_EXTS:
-                continue
-            raw_obb_txt = tmp_raw_obb / f"{img_path.stem}.txt"
-            if not raw_obb_txt.exists():
-                # Some versions write under tmp_raw_obb/labels/
-                alt_txt = tmp_raw_obb / "labels" / f"{img_path.stem}.txt"
-                if alt_txt.exists():
-                    raw_obb_txt = alt_txt
-                else:
+        if total.files_resumed > 0:
+            print(f"[RESUME] {source_name}/{split_name}: skipped {total.files_resumed} already converted image(s).")
+        if not pending_imgs:
+            continue
+
+        effective_chunk = chunk_size if chunk_size > 0 else len(pending_imgs)
+        num_chunks = (len(pending_imgs) + effective_chunk - 1) // effective_chunk
+
+        for chunk_idx in range(num_chunks):
+            chunk_imgs = pending_imgs[chunk_idx * effective_chunk : (chunk_idx + 1) * effective_chunk]
+            tmp_chunk_in_img = converted_dataset_dir / "_tmp_chunk_in" / split_name / "images"
+            tmp_chunk_in_lbl = converted_dataset_dir / "_tmp_chunk_in" / split_name / "labels"
+            tmp_raw_obb = converted_dataset_dir / "_tmp_sam_obb" / split_name
+            shutil.rmtree(tmp_chunk_in_img.parent, ignore_errors=True)
+            shutil.rmtree(tmp_raw_obb, ignore_errors=True)
+            tmp_chunk_in_img.mkdir(parents=True, exist_ok=True)
+            tmp_chunk_in_lbl.mkdir(parents=True, exist_ok=True)
+            tmp_raw_obb.mkdir(parents=True, exist_ok=True)
+
+            # Separate pure/mixed HBB vs direct polygon/OBB per image in chunk
+            chunk_meta: Dict[str, Tuple[Path, np.ndarray, List[str], List[str]]] = {}
+            sam_count = 0
+            for img_path in chunk_imgs:
+                im = cv2.imread(str(img_path))
+                if im is None:
+                    continue
+                ih, iw = im.shape[:2]
+                raw_lbl = hbb_lbl_dir / f"{img_path.stem}.txt"
+                hbb_lines, direct_obb_lines = _split_hbb_and_direct_obb_lines(raw_lbl, iw, ih)
+                chunk_meta[img_path.stem] = (img_path, im, hbb_lines, direct_obb_lines)
+                if hbb_lines:
+                    sam_count += 1
+                    _ensure_image_symlink(img_path, tmp_chunk_in_img / img_path.name)
+                    (tmp_chunk_in_lbl / f"{img_path.stem}.txt").write_text(
+                        "\n".join(hbb_lines) + "\n", encoding="utf-8"
+                    )
+
+            if sam_count > 0:
+                cmd = [
+                    "hbb2obb",
+                    "--images",
+                    str(tmp_chunk_in_img),
+                    "--labels",
+                    str(tmp_chunk_in_lbl),
+                    "--output",
+                    str(tmp_raw_obb),
+                    "--model",
+                    sam_model,
+                    "--device",
+                    device,
+                    "--format",
+                    "yolo",
+                ]
+                print(
+                    f"[HBB2OBB] {source_name}/{split_name} chunk {chunk_idx + 1}/{num_chunks} "
+                    f"({sam_count} HBB imgs, {len(chunk_meta) - sam_count} direct poly/OBB)..."
+                )
+                subprocess.run(cmd, check=True)
+
+            synced_stems: List[Tuple[str, str]] = []
+            for stem, (img_path, img, hbb_lines, direct_obb_lines) in chunk_meta.items():
+                h, w = img.shape[:2]
+                out_lbl = out_lbl_dir / f"{stem}.txt"
+                dst_img = out_img_dir / img_path.name
+                if dst_img.exists() or dst_img.is_symlink():
+                    dst_img.unlink()
+
+                if not hbb_lines:
+                    # Direct polygon/OBB only -> write without invoking SAM
+                    out_lbl.write_text(
+                        "\n".join(direct_obb_lines) + ("\n" if direct_obb_lines else ""),
+                        encoding="utf-8",
+                    )
+                    _ensure_image_symlink(img_path, dst_img)
+                    total.files_processed += 1
+                    total.boxes_kept += len(direct_obb_lines)
+                    total.polygon_boxes_converted += len(direct_obb_lines)
+                    synced_stems.append((stem, img_path.name))
                     continue
 
-            img = cv2.imread(str(img_path))
-            if img is None:
-                continue
-            h, w = img.shape[:2]
+                raw_obb_txt = tmp_raw_obb / f"{stem}.txt"
+                if not raw_obb_txt.exists():
+                    alt_txt = tmp_raw_obb / "labels" / f"{stem}.txt"
+                    if alt_txt.exists():
+                        raw_obb_txt = alt_txt
+                    elif direct_obb_lines:
+                        out_lbl.write_text("\n".join(direct_obb_lines) + "\n", encoding="utf-8")
+                        _ensure_image_symlink(img_path, dst_img)
+                        total.files_processed += 1
+                        total.boxes_kept += len(direct_obb_lines)
+                        total.polygon_boxes_converted += len(direct_obb_lines)
+                        synced_stems.append((stem, img_path.name))
+                        continue
+                    else:
+                        continue
 
-            dst_img = out_img_dir / img_path.name
-            if dst_img.exists() or dst_img.is_symlink():
-                dst_img.unlink()
+                st = validate_and_filter_obb_file(
+                    obb_label_path=raw_obb_txt,
+                    hbb_label_path=tmp_chunk_in_lbl / f"{stem}.txt",
+                    image_size=(w, h),
+                    output_label_path=out_lbl,
+                    min_side_px=min_side_px,
+                    min_area_ratio=min_area_ratio,
+                    max_area_ratio=max_area_ratio,
+                    reject_axis_aligned_fallback=reject_axis_aligned_fallback,
+                    image_bgr=img if on_dropped_boxes == "mask_objects" else None,
+                    output_image_path=dst_img if on_dropped_boxes == "mask_objects" else None,
+                    on_dropped_boxes=on_dropped_boxes,
+                    warn_dropped_per_image=warn_dropped_per_image,
+                )
+                if direct_obb_lines and out_lbl.exists():
+                    existing_txt = out_lbl.read_text(encoding="utf-8").strip()
+                    merged = ([existing_txt] if existing_txt else []) + direct_obb_lines
+                    out_lbl.write_text("\n".join(merged) + "\n", encoding="utf-8")
+                    total.boxes_kept += len(direct_obb_lines)
+                    total.polygon_boxes_converted += len(direct_obb_lines)
 
-            st = validate_and_filter_obb_file(
-                obb_label_path=raw_obb_txt,
-                hbb_label_path=hbb_lbl_dir / f"{img_path.stem}.txt",
-                image_size=(w, h),
-                output_label_path=out_lbl_dir / f"{img_path.stem}.txt",
-                min_side_px=min_side_px,
-                min_area_ratio=min_area_ratio,
-                max_area_ratio=max_area_ratio,
-                reject_axis_aligned_fallback=reject_axis_aligned_fallback,
-                image_bgr=img if on_dropped_boxes == "mask_objects" else None,
-                output_image_path=dst_img if on_dropped_boxes == "mask_objects" else None,
-                on_dropped_boxes=on_dropped_boxes,
-                warn_dropped_per_image=warn_dropped_per_image,
-            )
-            if st.images_dropped_missing_label == 0 and not dst_img.exists():
-                try:
-                    dst_img.symlink_to(img_path.resolve())
-                except OSError:
-                    shutil.copy2(img_path, dst_img)
+                if st.images_dropped_missing_label == 0:
+                    _ensure_image_symlink(img_path, dst_img)
+                    synced_stems.append((stem, img_path.name))
 
-            total.files_processed += st.files_processed
-            total.boxes_kept += st.boxes_kept
-            total.small_boxes_dropped += st.small_boxes_dropped
-            total.area_ratio_dropped += st.area_ratio_dropped
-            total.axis_fallback_dropped += st.axis_fallback_dropped
-            total.invalid_lines_dropped += st.invalid_lines_dropped
-            total.images_dropped_missing_label += st.images_dropped_missing_label
-            total.images_masked_missing_label += st.images_masked_missing_label
-            total.images_warned_missing_label += st.images_warned_missing_label
+                total.files_processed += st.files_processed
+                total.boxes_kept += st.boxes_kept
+                total.small_boxes_dropped += st.small_boxes_dropped
+                total.area_ratio_dropped += st.area_ratio_dropped
+                total.axis_fallback_dropped += st.axis_fallback_dropped
+                total.invalid_lines_dropped += st.invalid_lines_dropped
+                total.images_dropped_missing_label += st.images_dropped_missing_label
+                total.images_masked_missing_label += st.images_masked_missing_label
+                total.images_warned_missing_label += st.images_warned_missing_label
 
-        shutil.rmtree(tmp_raw_obb, ignore_errors=True)
+            _sync_chunk_checkpoint(checkpoint_src_dir, converted_dataset_dir, split_name, synced_stems)
+            shutil.rmtree(tmp_chunk_in_img.parent, ignore_errors=True)
+            shutil.rmtree(tmp_raw_obb, ignore_errors=True)
 
     print(
-        f"[HBB2OBB DONE] {source_name}: files={total.files_processed} | kept={total.boxes_kept} "
+        f"[HBB2OBB DONE] {source_name}: files={total.files_processed} (resumed={total.files_resumed}) "
+        f"| kept={total.boxes_kept} (poly_converted={total.polygon_boxes_converted}) "
         f"| dropped_small(<{min_side_px}px)={total.small_boxes_dropped} "
         f"| dropped_area={total.area_ratio_dropped} | dropped_exact_hbb_fallback={total.axis_fallback_dropped} "
         f"| missing_lbl_action={on_dropped_boxes} "
@@ -367,6 +546,8 @@ def main() -> int:
     parser.add_argument("--raw-root", default=None, type=Path)
     parser.add_argument("--converted-root", default=None, type=Path)
     parser.add_argument("--sam-model", default=None, type=str)
+    parser.add_argument("--chunk-size", default=None, type=int)
+    parser.add_argument("--checkpoint-dir", default=None, type=Path)
     args = parser.parse_args()
 
     with open(args.datasets_config, "r", encoding="utf-8") as f:
@@ -376,6 +557,9 @@ def main() -> int:
     converted_root = args.converted_root or Path(cfg["workspace"]["converted_root"])
     h_cfg = cfg.get("hbb2obb", {})
     sam_model = args.sam_model or str(h_cfg.get("sam_model", "sam2.1_b"))
+    chunk_size = args.chunk_size if args.chunk_size is not None else int(h_cfg.get("chunk_size", 500))
+    cfg_ckpt = str(h_cfg.get("checkpoint_dir", "")).strip()
+    checkpoint_dir = args.checkpoint_dir or (Path(cfg_ckpt) if cfg_ckpt else None)
 
     reports = json.loads(args.inspection_json.read_text(encoding="utf-8"))
     converted_any = False
@@ -396,6 +580,8 @@ def main() -> int:
             reject_axis_aligned_fallback=bool(h_cfg.get("reject_axis_aligned_fallback", True)),
             on_dropped_boxes=str(h_cfg.get("on_dropped_boxes", "mask_objects")),
             warn_dropped_per_image=int(h_cfg.get("warn_dropped_per_image", 2)),
+            chunk_size=chunk_size,
+            checkpoint_dir=checkpoint_dir,
         )
 
     if not converted_any:

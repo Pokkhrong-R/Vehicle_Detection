@@ -16,7 +16,12 @@ import numpy as np
 import yaml
 
 from vehicle_detection.data.inspect_datasets import IMAGE_EXTS, _load_yolo_names
-from vehicle_detection.data.map_datasets import parse_dota_line, parse_vedai_line
+from vehicle_detection.data.map_datasets import (
+    parse_dota_line,
+    parse_fair1m_xml,
+    parse_vedai_line,
+    polygon_norm_to_obb_norm,
+)
 from vehicle_detection.taxonomy import Taxonomy
 
 
@@ -98,19 +103,6 @@ def deduplicate_records(
     return kept, duplicates
 
 
-def _polygon_norm_to_4pt_obb_norm(
-    coords_norm: List[float], img_w: int, img_h: int
-) -> List[float]:
-    pts = np.array(coords_norm, dtype=np.float32).reshape(-1, 2)
-    pts[:, 0] *= float(img_w)
-    pts[:, 1] *= float(img_h)
-    rect = cv2.minAreaRect(pts)
-    box = cv2.boxPoints(rect)
-    box[:, 0] = np.clip(box[:, 0] / float(img_w), 0.0, 1.0)
-    box[:, 1] = np.clip(box[:, 1] / float(img_h), 0.0, 1.0)
-    return [float(v) for v in box.reshape(-1)]
-
-
 def _parse_source_directory(
     source_name: str,
     source_dir: Path,
@@ -165,7 +157,7 @@ def _parse_source_directory(
             records.append(ImageRecord(source_name, img_path, objs, compute_phash_bits(img)))
         return records, hbb_rejected
 
-    # General YOLO-OBB / YOLO-Polygon / DOTA layout
+    # General YOLO-OBB / YOLO-Polygon / DOTA / FAIR1M XML layout
     id_to_name = _load_yolo_names(source_dir)
     all_images = sorted(
         p for p in source_dir.rglob("*") if p.is_file() and p.suffix.lower() in IMAGE_EXTS
@@ -175,6 +167,45 @@ def _parse_source_directory(
         if txt.name.lower() in {"readme.txt", "classes.txt", "requirements.txt"}:
             continue
         txt_by_stem.setdefault(txt.stem, []).append(txt)
+
+    if not txt_by_stem:
+        xml_files = sorted(p for p in source_dir.rglob("*.xml") if p.is_file())
+        if xml_files:
+            img_by_name = {p.name: p for p in all_images}
+            img_by_stem = {p.stem: p for p in all_images}
+            paired_xmls: List[Tuple[Path, Path, List[Tuple[List[float], str]]]] = []
+            for xp in xml_files:
+                fname, _, raw_objs = parse_fair1m_xml(xp)
+                img_path = img_by_name.get(fname) if fname else None
+                if img_path is None:
+                    img_path = img_by_stem.get(xp.stem)
+                if img_path is not None:
+                    paired_xmls.append((img_path, xp, raw_objs))
+
+            if max_images is not None and len(paired_xmls) > max_images:
+                print(
+                    f"[CAP] {source_name}: sampling {max_images}/{len(paired_xmls)} images (seed={seed})"
+                )
+                paired_xmls = sorted(rng.sample(paired_xmls, max_images), key=lambda t: str(t[0]))
+
+            for img_path, _, raw_objs in paired_xmls:
+                img = cv2.imread(str(img_path))
+                if img is None:
+                    continue
+                h, w = img.shape[:2]
+                objs = []
+                for coords, raw_label in raw_objs:
+                    mapped = taxonomy.map_dataset_label(mapping_profile, raw_label)
+                    if mapped is None:
+                        continue
+                    cid, cname, fine = mapped
+                    norm = [
+                        min(1.0, max(0.0, val / float(w if idx % 2 == 0 else h)))
+                        for idx, val in enumerate(coords)
+                    ]
+                    objs.append(ObjectAnnotation(cid, cname, fine, norm))
+                records.append(ImageRecord(source_name, img_path, objs, compute_phash_bits(img)))
+            return records, hbb_rejected
 
     # Keep only images that have a matching annotation file before seeded random capping
     labeled_images = [p for p in all_images if p.stem in txt_by_stem]
@@ -239,7 +270,7 @@ def _parse_source_directory(
                 if len(raw_coords) == 8:
                     norm = [min(1.0, max(0.0, v)) for v in raw_coords]
                 else:
-                    norm = _polygon_norm_to_4pt_obb_norm(raw_coords, w, h)
+                    norm = polygon_norm_to_obb_norm(raw_coords, w, h)
                 objs.append(ObjectAnnotation(cid, cname, fine, norm))
 
         records.append(ImageRecord(source_name, img_path, objs, compute_phash_bits(img)))

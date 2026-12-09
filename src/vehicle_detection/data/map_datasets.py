@@ -6,8 +6,10 @@ import argparse
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
+import xml.etree.ElementTree as ET
 
 import cv2
+import numpy as np
 import yaml
 
 from vehicle_detection.taxonomy import Taxonomy
@@ -177,6 +179,83 @@ def remap_roboflow_yolo_obb(
         stats.images_processed += 1
 
     return stats
+
+
+def polygon_norm_to_obb_norm(
+    coords_norm: List[float], img_w: int, img_h: int
+) -> List[float]:
+    """Convert normalized polygon coordinates (2*N floats) into 4-corner OBB via minAreaRect."""
+    pts = np.array(coords_norm, dtype=np.float32).reshape(-1, 2)
+    pts[:, 0] *= float(img_w)
+    pts[:, 1] *= float(img_h)
+    rect = cv2.minAreaRect(pts)
+    box = cv2.boxPoints(rect)
+    box[:, 0] = np.clip(box[:, 0] / float(img_w), 0.0, 1.0)
+    box[:, 1] = np.clip(box[:, 1] / float(img_h), 0.0, 1.0)
+    return [float(v) for v in box.reshape(-1)]
+
+
+def parse_fair1m_xml(
+    xml_path: Path,
+) -> Tuple[Optional[str], Optional[Tuple[int, int]], List[Tuple[List[float], str]]]:
+    """Parse a FAIR1M XML annotation file.
+
+    FAIR1M `<points>` typically stores 5 `<point>x,y</point>` entries where the 5th
+    point closes the polygon by repeating the 1st point. This strips the closing
+    duplicate so 4 OBB corners `[x1, y1, x2, y2, x3, y3, x4, y4]` are returned.
+    """
+    try:
+        root = ET.fromstring(xml_path.read_text(encoding="utf-8", errors="ignore"))
+    except ET.ParseError:
+        return None, None, []
+
+    filename = root.findtext("source/filename")
+    if filename is not None:
+        filename = filename.strip()
+
+    width_txt = root.findtext("size/width")
+    height_txt = root.findtext("size/height")
+    img_size: Optional[Tuple[int, int]] = None
+    if width_txt and height_txt:
+        try:
+            img_size = (int(float(width_txt)), int(float(height_txt)))
+        except ValueError:
+            img_size = None
+
+    objects: List[Tuple[List[float], str]] = []
+    for obj in root.findall(".//object"):
+        raw_name = obj.findtext("possibleresult/name")
+        if not raw_name:
+            continue
+        raw_name = raw_name.strip()
+
+        pts: List[Tuple[float, float]] = []
+        for pt_el in obj.findall("points/point"):
+            if not pt_el.text:
+                continue
+            xy = pt_el.text.strip().split(",")
+            if len(xy) != 2:
+                continue
+            try:
+                pts.append((float(xy[0]), float(xy[1])))
+            except ValueError:
+                continue
+
+        if len(pts) >= 5 and abs(pts[0][0] - pts[-1][0]) < 1e-3 and abs(pts[0][1] - pts[-1][1]) < 1e-3:
+            pts = pts[:-1]
+        if len(pts) < 4:
+            continue
+
+        if len(pts) == 4:
+            coords = [v for xy in pts for v in xy]
+        else:
+            rect = cv2.minAreaRect(np.array(pts, dtype=np.float32))
+            box = cv2.boxPoints(rect)
+            coords = [float(v) for v in box.reshape(-1)]
+
+        objects.append((coords, raw_name))
+
+    return filename, img_size, objects
 
 
 def parse_dota_line(line: str) -> Optional[Tuple[List[float], str]]:

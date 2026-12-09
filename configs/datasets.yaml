@@ -64,7 +64,7 @@ sources:
     max_images: null
 
   - name: mvrsd_dataset
-    enabled: true
+    enabled: false            # Roboflow project has no exported versions via API
     group: B
     provider: roboflow
     workspace: musayev04-tutamail-com
@@ -84,6 +84,8 @@ hbb2obb:
   reject_axis_aligned_fallback: true  # Reject only exact HBB-coordinate fallback (keeps genuine 0/90 deg vehicles)
   on_dropped_boxes: mask_objects      # warn | drop_image | mask_objects (prevents Missing Label FN penalty)
   warn_dropped_per_image: 2           # Log warning (or drop image if mode=drop_image) when >= N boxes dropped
+  chunk_size: 500                     # Process HBB->OBB in chunks for resumability & Drive checkpoint sync
+  checkpoint_dir: ""                  # Optional persistent checkpoint dir (e.g. Drive RUNS_ROOT/hbb2obb_checkpoints)
 
 # Assembly, Deduplication & Split
 assembly:
