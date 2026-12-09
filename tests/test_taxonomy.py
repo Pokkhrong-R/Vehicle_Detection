@@ -79,6 +79,11 @@ def test_dataset_label_mapping():
         "artillery_missile",
         None,
     )
+    assert tax.map_dataset_label("mil_det", "heavy vehicle") == (
+        3,
+        "armored_vehicle",
+        None,
+    )
     assert tax.map_dataset_label("dota", "plane") is None
 
 

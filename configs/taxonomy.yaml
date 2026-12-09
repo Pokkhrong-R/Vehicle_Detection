@@ -141,6 +141,9 @@ dataset_mappings:
     light vehicle: {coarse: military_utility, fine: ltv_humvee}
     light-vehicle: {coarse: military_utility, fine: ltv_humvee}
     light_vehicle: {coarse: military_utility, fine: ltv_humvee}
+    heavy vehicle: {coarse: armored_vehicle, fine: null}
+    heavy-vehicle: {coarse: armored_vehicle, fine: null}
+    heavy_vehicle: {coarse: armored_vehicle, fine: null}
     car: {coarse: civilian_light, fine: sedan}
 
   mvrsd:
