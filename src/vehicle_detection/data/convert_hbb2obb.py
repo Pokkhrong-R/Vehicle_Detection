@@ -425,20 +425,21 @@ def run_hbb2obb_on_dataset(
                     )
 
             if sam_count > 0:
+                models_dir = converted_dataset_dir.parent / "_sam_models"
                 cmd = [
                     "hbb2obb",
-                    "--images",
                     str(tmp_chunk_in_img),
-                    "--labels",
+                    "--hbb_dir",
                     str(tmp_chunk_in_lbl),
-                    "--output",
+                    "--obb_dir",
                     str(tmp_raw_obb),
-                    "--model",
+                    "--sam_models",
                     sam_model,
+                    "--normalize",
                     "--device",
                     device,
-                    "--format",
-                    "yolo",
+                    "--models_dir",
+                    str(models_dir),
                 ]
                 print(
                     f"[HBB2OBB] {source_name}/{split_name} chunk {chunk_idx + 1}/{num_chunks} "

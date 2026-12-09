@@ -408,8 +408,10 @@ def test_convert_hbb2obb_polygon_and_checkpoint_resume(tmp_path: Path, monkeypat
 
     def fake_run(cmd, check=True):
         sam_calls.append(cmd)
-        lbl_dir = Path(cmd[cmd.index("--labels") + 1])
-        out_dir = Path(cmd[cmd.index("--output") + 1])
+        assert "--normalize" in cmd
+        assert "--sam_models" in cmd
+        lbl_dir = Path(cmd[cmd.index("--hbb_dir") + 1])
+        out_dir = Path(cmd[cmd.index("--obb_dir") + 1])
         out_dir.mkdir(parents=True, exist_ok=True)
         for txt in lbl_dir.glob("*.txt"):
             # Write rotated OBB for each HBB input
