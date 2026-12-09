@@ -18,7 +18,7 @@
 
 | ระดับความสำคัญ | ขอบเขตงานในเดือนธันวาคม 2026 |
 | :--- | :--- |
-| **🎯 Core (Must-Have)** | 1. พัฒนา Package สถาปัตยกรรม 2-Level OBB + BoT-SORT CMC + Colab Workbench + เทรน **Phase 1 Civilian Baseline (VEDAI)** (`✅`)<br>2. ปรับจูน Tracking/Voting (`P2 Hardening`), ตั้งค่า **GitHub Repo**, จัดทำเอกสาร Baseline Report และสร้าง **Colab-First Multi-Source OBB Data Pipeline** (ปรับ Taxonomy 6 คลาสสมดุล + SAM `hbb2obb` + pHash Dedup + Visual QC + Private HF Archive) (`✅`)<br>3. รัน Pull + Inspect + SAM `hbb2obb` + Assemble ชุดข้อมูล 6 แหล่งบน Colab GPU และตรวจสอบ Visual QC Grid ก่อนเทรน<br>4. เทรน **Phase 2 YOLO11-OBB (ครบ 6 คลาสสมดุล)** บน Colab T4/L4 (60–100 Epochs + Early Stopping)<br>5. สกัด Upright Rotated Crops (128×128) จาก `fine_labels_manifest.jsonl` + เทรน **Fine-Grained Species Classifier** (`ConvNeXt-Tiny`) แทน `mock`<br>6. ทดสอบ End-to-End Video Tracking ด้วยโมเดลจริงทั้ง 2 ด่าน, อัปโหลด Weights ขึ้น **Hugging Face Hub** และสรุปรายงาน Phase 2 |
+| **🎯 Core (Must-Have)** | 1. พัฒนา Package สถาปัตยกรรม 2-Level OBB + BoT-SORT CMC + Colab Workbench + เทรน **Phase 1 Civilian Baseline (VEDAI)** (`✅`)<br>2. ปรับจูน Tracking/Voting (`P2 Hardening`), ตั้งค่า **GitHub Repo**, จัดทำเอกสาร Baseline Report และสร้าง **Colab-First Multi-Source OBB Data Pipeline** (ปรับ Taxonomy 6 คลาสสมดุล + SAM `hbb2obb` + pHash Dedup + Visual QC + Private HF Archive) (`✅`)<br>3. รัน Pull + Inspect + SAM `hbb2obb` + Assemble ชุดข้อมูล 5 แหล่งที่ใช้งานได้บน Colab GPU + สำรองขึ้น Private HF Dataset (`✅`)<br>4. เทรน **Phase 2 YOLO11-OBB (ครบ 6 คลาสสมดุล)** บน Colab T4/L4 (60–100 Epochs + Early Stopping)<br>5. สกัด Upright Rotated Crops (128×128) จาก `fine_labels_manifest.jsonl` + เทรน **Fine-Grained Species Classifier** (`ConvNeXt-Tiny`) แทน `mock`<br>6. ทดสอบ End-to-End Video Tracking ด้วยโมเดลจริงทั้ง 2 ด่าน, อัปโหลด Weights ขึ้น **Hugging Face Hub** และสรุปรายงาน Phase 2 |
 | **✨ Stretch (Nice-to-Have)** | • Export ONNX FP16 (Cell 3.2) + ทำตาราง Benchmark ความเร็ว (FPS / Latency / VRAM)<br>• ทดลอง SAHI / Tiled Inference สำหรับฟุตเทจโดรนบินสูงมาก<br>• เปรียบเทียบ Classifier Backbone (`convnext_tiny` vs `efficientnet_b0`)<br>• สร้าง Local Web Demo สำหรับอัปโหลดวิดีโอ/ภาพทดสอบบนเครื่อง<br>• เชื่อมต่อ Telemetry CSV / Geo-estimation Plugin เบื้องต้น |
 
 ---
@@ -34,7 +34,7 @@
 | วันที่ | วัน | ประเภท | แผนงานประจำวัน | ผลลัพธ์ที่คาดหวัง (Deliverables) | สถานะ |
 | :--- | :---: | :---: | :--- | :--- | :---: |
 | **08 ธ.ค.** | อ. | Core | Phase 1 VEDAI Baseline (`mAP50=0.853`), Mixkit Video Tracking, P2 Hardening, Push GitHub, และสร้าง **Colab-First Multi-Source OBB Pipeline** (6 คลาสสมดุล + SAM `hbb2obb` + Missing-Label Guard + pHash Dedup + Seeded Cap + Visual QC + Private HF Archive, 18/18 Tests) | [2026-12-08-vehicle-detection-baseline-report.md](../reports/2026-12-08-vehicle-detection-baseline-report.md), `configs/datasets.yaml`, 5 Data Pipeline Modules, Colab Workbench v2, GitHub Repo | ✅ |
-| **09 ธ.ค.** | พ. | Core | รัน Colab Cell `1.1` → `2.1` (Pull 6 แหล่ง) → `2.2` (Inspection Report) → `2.3` (SAM `hbb2obb`) → `2.4` (Assemble + Visual QC Grid) → `2.5` (Upload `processed_obb.tar` ขึ้น Private HF Dataset) + Re-verify P2 บนคลิป Mixkit | `inspection_report.json`, `visual_qc_grid.jpg`, `processed_obb.tar` บน Private HF Dataset | 📋 |
+| **09 ธ.ค.** | พ. | Core | รัน Colab Cell `1.1` → `2.1` (Pull 5 แหล่ง) → `2.2` (Inspection Report) → `2.3` (SAM `hbb2obb`) → `2.4` (Assemble + Visual QC Grid + Stage 2 Crops) → `2.5` (Upload `processed_obb.tar` ขึ้น Private HF Dataset) + Re-verify P2 บนคลิป Mixkit | `inspection_report.json`, `visual_qc_grid.jpg`, `processed_obb.tar` บน Private HF Dataset, ผล Mixkit P2 Verified | ✅ |
 | **10 ธ.ค.** | พฤ. | 🏖️ วันหยุด | *(วันรัฐธรรมนูญ — ยืดหยุ่น)* พักผ่อน หรือคัดเลือก/ตรวจสอบ `data.yaml` ของ Dataset รถทหารเพิ่มเติม | — | 📋 |
 | **11 ธ.ค.** | ศ. | 🛡️ Buffer | เคลียร์งานค้าง + ทดสอบดึงและ Map Dataset รถทหารใน Cell 2.2 + 2.4 พร้อมเช็ก `[AUDIT]` ครบ 6 คลาส (`unmatched_imgs=0`, `bad_cols={}`) | Dataset 6 คลาสพร้อมเทรนบน `/content/data` + Mapping Profile ผ่าน Audit | 📋 |
 
@@ -73,6 +73,35 @@
 ---
 
 ## 3. บันทึกความคืบหน้ารายวัน (Daily Log Entries)
+
+### 📅 2026-12-09 (วันพุธ) — Multi-Source OBB Assembly, SAM2.1 `hbb2obb`, Private HF Archive & P2 Mixkit Re-Verify
+* **สถานะ:** ✅ เสร็จสิ้น
+* **งานที่ทำสำเร็จ (Done):**
+  * แก้ไข [colab_workbench.ipynb](../../notebooks/colab_workbench.ipynb) ให้รองรับ `nbformat 4.5` metadata ครบถ้วน, รัน `pull_all_datasets` ใน kernel ให้เข้าถึง Colab Secrets, ปรับ Cell `2.3` ให้บันทึก chunk checkpoint ลง Google Drive (`--checkpoint-dir`), และปรับ Cell `5.1` ให้สลับใช้ `coarse_6cls_v1/weights/best.pt` + คลิป `.mp4` ใน `{RUNS_ROOT}/videos/` อัตโนมัติ
+  * เพิ่ม FAIR1M XML OBB Parser (`parse_fair1m_xml` ตัดจุดปิดซ้ำจุดที่ 5 ใน `<points>`) และ `polygon_norm_to_obb_norm` (`cv2.minAreaRect()`) สำหรับแปลง 14 `yolo_polygon` lines ใน `mil_det` โดยตรงโดยไม่ผ่าน SAM
+  * อัปเดต [taxonomy.yaml](../../configs/taxonomy.yaml) map คลาสที่ตกหล่น (`Civilian car`, `Engineeer-vehicle`, `Technical`, `Signal-EWar`, `AAA` ใน `mv_detection_fecl` และ `heavy vehicle` → `armored_vehicle` แบบ `fine: null` ใน `mil_det` หลังตรวจกริดตัวอย่าง `heavy_vehicle_grid.jpg`) และปิด `mvrsd_dataset` (`enabled: false`) ใน [datasets.yaml](../../configs/datasets.yaml)
+  * แก้ไข flag CLI ของ `rfonod/hbb2obb` ใน [convert_hbb2obb.py](../../src/vehicle_detection/data/convert_hbb2obb.py) ให้ใช้ positional `img_source` + `--hbb_dir` / `--obb_dir` / `--sam_models` / `--normalize` / `--models_dir` และรัน SAM (`sam2.1_b` บน Colab `Tesla T4`) แปลงข้อมูล HBB จนจบทั้ง 2 แหล่งพร้อม Drive checkpointing
+  * รัน Cell `2.4` Assemble + pHash Dedup + Visual QC (`visual_qc_grid.jpg` คัดลอกเก็บใน Drive) + สกัด Stage 2 Crops และ Cell `2.5` แพ็ก `processed_obb.tar` อัปโหลดขึ้น Private Hugging Face Dataset (`Pokzy/vehicle-detection-obb-processed`) พร้อมทดสอบ `download_archive_from_hf` round-trip สำเร็จ
+  * รัน Cell `5.1` + `5.2` เพื่อ re-verify P2 tracking fixes บนคลิป Mixkit Full HD (`339` เฟรม) ด้วย weights `coarse_6cls_v1/weights/best.pt`
+* **ผลลัพธ์ / ตัวชี้วัด (Metrics & Artifacts):**
+  * **Colab Pre-Merge Audit (`Cell 2.2`):** `vedai_512` (1,246 imgs), `fair1m` (1,733 imgs / 1,732 XMLs), `aerial_vehicle_obb` (29,125 imgs), `mv_detection_fecl` (3,031 imgs, `needs_hbb2obb=YES`), `mil_det` (9,800 imgs, `needs_hbb2obb=YES`)
+  * **SAM2.1 (`sam2.1_b`) `hbb2obb` (`Cell 2.3`):**
+    * `mv_detection_fecl`: `3,031` ไฟล์, kept `3,610` OBB boxes (`dropped_small(<20px)=5,687`, `dropped_exact_hbb_fallback=7`, `masked=1,603` imgs)
+    * `mil_det`: `9,800` ไฟล์, kept `5,757` OBB boxes (`poly_converted=14`, `dropped_small(<20px)=4,181`, `dropped_exact_hbb_fallback=177`, `masked=2,038` imgs)
+  * **Assembled 6-Class OBB Dataset (`Cell 2.4`):** `7,511 train` / `1,408 val` / `470 test` (`9,389` ภาพหลัง dedup), `125,103` objects ใน `fine_labels_manifest.jsonl` (`civilian_light: 103,051`, `civilian_heavy: 15,074`, `armored_vehicle: 4,998`, `military_utility: 908`, `artillery_missile: 553`, `heavy_construction: 519`)
+  * **Stage 2 Upright Crops (`/content/classifier_crops`):** `26,024 train` / `5,088 val` across `10` fine species
+  * **Private HF Dataset (`Cell 2.5`):** `processed_obb.tar` (`5,509.3 MB`) บน `https://huggingface.co/datasets/Pokzy/vehicle-detection-obb-processed` (round-trip restore ผ่าน `download_archive_from_hf` ครบ `dataset.yaml` + `7,511` train imgs)
+  * **Mixkit P2 Re-Verify (`Cells 5.1`–`5.2`):** `339` เฟรม @ `7.7 Avg FPS`, `39` unique tracks, **`MIN_FRAME_COUNT=3` (`0` tracks ที่สั้นกว่า 3 เฟรม)**, **`100%` consistency** ระหว่าง `coarse_name` กับ `fine_species` (`civilian_heavy`↔`truck_cargo`: 17 + unlocked 3; `civilian_light`↔`sedan`: 14 + unlocked 5)
+  * **Unit Tests:** ผ่านครบ **20 / 20 tests** บน Python 3.10
+* **ปัญหา / อุปสรรค (Blockers & Notes):**
+  * `colab-mcp` `get_cells(includeOutputs=true)` บน Cell `2.4` เกิด timeout 3 นาทีจากการ serialize รูป `visual_qc_grid.jpg` (1.22 MB) แต่ตัวงานบน Colab VM ทำงานเสร็จสมบูรณ์; ตรวจเช็กผลผ่านสคริปต์ตรวจสอบโดยตรงแทน
+  * CLI flags ของ `rfonod/hbb2obb` เวอร์ชันจริงต่างจากสมมติฐานเดิม จึงปรับแก้ใน [convert_hbb2obb.py](../../src/vehicle_detection/data/convert_hbb2obb.py) และทดสอบ 1-image + 20 unit tests ก่อนรันจริง
+* **แผนสำหรับวันถัดไป (Next Steps — Phase 2 Training):**
+  * รัน Cell `2.1` โหมด `FAST_PULL_FROM_HF = True` เพื่อโหลด `processed_obb.tar` (`5.5 GB`) กลับมาภายใน ~1–2 นาทีหากเริ่ม session ใหม่
+  * รัน Cell `3.1` เทรน **YOLO11s-OBB / YOLO11m-OBB** ครบ 6 คลาสสมดุล (`coarse_6cls_v2_mil`, `imgsz=1024`)
+  * สกัด/อัปเดต Stage 2 Crops จาก `processed_obb` และรัน Cell `4.1` เทรน **ConvNeXt-Tiny Species Classifier**
+
+---
 
 ### 📅 2026-12-08 (วันอังคาร) — Phase 1 Civilian Baseline (VEDAI), Cross-Domain Tracking, P2 Hardening & Docs/Git Setup
 * **สถานะ:** ✅ เสร็จสิ้น
