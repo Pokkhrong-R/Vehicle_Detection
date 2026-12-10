@@ -6,7 +6,7 @@ Run **Cell `5.1`** and **Cell `5.2`** in `notebooks/colab_workbench.ipynb` using
 **Blocked by:**
 `01-resume-stage1-obb-28-to-50`, `03-train-stage2-species-classifier`
 
-**Status:** todo
+**Status:** done
 
 ### Key Files
 - `notebooks/colab_workbench.ipynb` (Cells `5.1`, `5.2`)
@@ -15,7 +15,7 @@ Run **Cell `5.1`** and **Cell `5.2`** in `notebooks/colab_workbench.ipynb` using
 - Outputs: `/content/drive/MyDrive/VehicleDetection_Runs/track_out/*_{tracked.mp4,tracks_summary.csv,frame_detections.jsonl}`
 
 ### Acceptance Criteria
-- [ ] Cell `5.1` confirms `OBB weights: .../coarse_6cls_v2_mil/weights/best.pt` and `Classifier: timm (.../species_convnext_tiny.pt)`.
-- [ ] Video tracking completes end-to-end with stable FPS and generates annotated MP4, JSONL, and CSV summary.
-- [ ] `tracks_summary.csv` maintains P2 invariants: `0` tracks with `frame_count < 3`, `100%` consistency between `coarse_name` and locked `fine_species`, and no false military classifications on civilian highway vehicles.
-- [ ] Visual spot-check of annotated video confirms clean OBB orientation, stable track IDs, and accurate species labels.
+- [x] Cell `5.1` confirms `OBB weights: .../coarse_6cls_v2_mil/weights/best.pt` and `Classifier: timm (.../species_convnext_tiny.pt)`.
+- [x] Video tracking completes end-to-end with stable FPS and generates annotated MP4, JSONL, and CSV summary.
+- [x] `tracks_summary.csv` maintains P2 invariants: `0` tracks with `frame_count < 3` (`min=4`, `max=91`), `100%` consistency between `coarse_name` (`civilian_light: 35`) and locked `fine_species` (`sedan: 33`), and `0` false military classifications on civilian highway vehicles.
+- [x] Visual spot-check of annotated video confirms clean OBB orientation, stable track IDs, and accurate species labels.

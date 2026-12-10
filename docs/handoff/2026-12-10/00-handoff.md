@@ -23,8 +23,8 @@
 
 | Ticket | Title | Blocked By | Est. Time (L4) | Status |
 | :--- | :--- | :--- | :---: | :---: |
-| [01](./01-resume-stage1-obb-28-to-50.md) | `01-resume-stage1-obb-28-to-50` | None | ~2.3 h | `todo` |
-| [02](./02-eval-stage1-obb-per-class.md) | `02-eval-stage1-obb-per-class` | `01` | ~5 min | `todo` |
-| [03](./03-train-stage2-species-classifier.md) | `03-train-stage2-species-classifier` | None (Parallel) | ~12–15 min | `todo` |
-| [04](./04-e2e-video-tracking-real-2stage.md) | `04-e2e-video-tracking-real-2stage` | `01`, `03` | ~5 min | `todo` |
-| [05](./05-hf-model-upload-and-phase2-log.md) | `05-hf-model-upload-and-phase2-log` | `02`, `04` | ~10 min | `todo` |
+| [01](./01-resume-stage1-obb-28-to-50.md) | `01-resume-stage1-obb-28-to-50` | None | ~2.3 h | `done` |
+| [02](./02-eval-stage1-obb-per-class.md) | `02-eval-stage1-obb-per-class` | `01` | ~5 min | `done` |
+| [03](./03-train-stage2-species-classifier.md) | `03-train-stage2-species-classifier` | None (Parallel) | ~12–15 min | `done` |
+| [04](./04-e2e-video-tracking-real-2stage.md) | `04-e2e-video-tracking-real-2stage` | `01`, `03` | ~5 min | `done` |
+| [05](./05-hf-model-upload-and-phase2-log.md) | `05-hf-model-upload-and-phase2-log` | `02`, `04` | ~10 min | `done` |
