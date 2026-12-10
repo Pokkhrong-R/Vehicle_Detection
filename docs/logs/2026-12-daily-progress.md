@@ -18,7 +18,7 @@
 
 | ระดับความสำคัญ | ขอบเขตงานในเดือนธันวาคม 2026 |
 | :--- | :--- |
-| **🎯 Core (Must-Have)** | 1. พัฒนา Package สถาปัตยกรรม 2-Level OBB + BoT-SORT CMC + Colab Workbench + เทรน **Phase 1 Civilian Baseline (VEDAI)** (`✅`)<br>2. ปรับจูน Tracking/Voting (`P2 Hardening`), ตั้งค่า **GitHub Repo**, จัดทำเอกสาร Baseline Report และสร้าง **Colab-First Multi-Source OBB Data Pipeline** (ปรับ Taxonomy 6 คลาสสมดุล + SAM `hbb2obb` + pHash Dedup + Visual QC + Private HF Archive) (`✅`)<br>3. รัน Pull + Inspect + SAM `hbb2obb` + Assemble ชุดข้อมูล 5 แหล่งที่ใช้งานได้บน Colab GPU + สำรองขึ้น Private HF Dataset (`✅`)<br>4. เทรน **Phase 2 YOLO11-OBB (ครบ 6 คลาสสมดุล)** บน Colab T4/L4 (60–100 Epochs + Early Stopping)<br>5. สกัด Upright Rotated Crops (128×128) จาก `fine_labels_manifest.jsonl` + เทรน **Fine-Grained Species Classifier** (`ConvNeXt-Tiny`) แทน `mock`<br>6. ทดสอบ End-to-End Video Tracking ด้วยโมเดลจริงทั้ง 2 ด่าน, อัปโหลด Weights ขึ้น **Hugging Face Hub** และสรุปรายงาน Phase 2 |
+| **🎯 Core (Must-Have)** | 1. พัฒนา Package สถาปัตยกรรม 2-Level OBB + BoT-SORT CMC + Colab Workbench + เทรน **Phase 1 Civilian Baseline (VEDAI)** (`✅`)<br>2. ปรับจูน Tracking/Voting (`P2 Hardening`), ตั้งค่า **GitHub Repo**, จัดทำเอกสาร Baseline Report และสร้าง **Colab-First Multi-Source OBB Data Pipeline** (ปรับ Taxonomy 6 คลาสสมดุล + SAM `hbb2obb` + pHash Dedup + Visual QC + Private HF Archive) (`✅`)<br>3. รัน Pull + Inspect + SAM `hbb2obb` + Assemble ชุดข้อมูล 5 แหล่งที่ใช้งานได้บน Colab GPU + สำรองขึ้น Private HF Dataset (`✅`)<br>4. เทรน **Phase 2 YOLO11-OBB (ครบ 6 คลาสสมดุล)** บน Colab L4 (50 Epochs + `close_mosaic=10`) (`✅`)<br>5. สกัด Upright Rotated Crops (128×128) จาก `fine_labels_manifest.jsonl` + เทรน **Fine-Grained Species Classifier** (`ConvNeXt-Tiny`) แทน `mock` (`✅`)<br>6. ทดสอบ End-to-End Video Tracking ด้วยโมเดลจริงทั้ง 2 ด่าน, อัปโหลด Weights ขึ้น **Hugging Face Hub** และสรุปรายงาน Phase 2 (`✅`) |
 | **✨ Stretch (Nice-to-Have)** | • Export ONNX FP16 (Cell 3.2) + ทำตาราง Benchmark ความเร็ว (FPS / Latency / VRAM)<br>• ทดลอง SAHI / Tiled Inference สำหรับฟุตเทจโดรนบินสูงมาก<br>• เปรียบเทียบ Classifier Backbone (`convnext_tiny` vs `efficientnet_b0`)<br>• สร้าง Local Web Demo สำหรับอัปโหลดวิดีโอ/ภาพทดสอบบนเครื่อง<br>• เชื่อมต่อ Telemetry CSV / Geo-estimation Plugin เบื้องต้น |
 
 ---
@@ -35,7 +35,7 @@
 | :--- | :---: | :---: | :--- | :--- | :---: |
 | **08 ธ.ค.** | อ. | Core | Phase 1 VEDAI Baseline (`mAP50=0.853`), Mixkit Video Tracking, P2 Hardening, Push GitHub, และสร้าง **Colab-First Multi-Source OBB Pipeline** (6 คลาสสมดุล + SAM `hbb2obb` + Missing-Label Guard + pHash Dedup + Seeded Cap + Visual QC + Private HF Archive, 18/18 Tests) | [2026-12-08-vehicle-detection-baseline-report.md](../reports/2026-12-08-vehicle-detection-baseline-report.md), `configs/datasets.yaml`, 5 Data Pipeline Modules, Colab Workbench v2, GitHub Repo | ✅ |
 | **09 ธ.ค.** | พ. | Core | รัน Colab Cell `1.1` → `2.1` (Pull 5 แหล่ง) → `2.2` (Inspection Report) → `2.3` (SAM `hbb2obb`) → `2.4` (Assemble + Visual QC Grid + Stage 2 Crops) → `2.5` (Upload `processed_obb.tar` ขึ้น Private HF Dataset) + Re-verify P2 บนคลิป Mixkit | `inspection_report.json`, `visual_qc_grid.jpg`, `processed_obb.tar` บน Private HF Dataset, ผล Mixkit P2 Verified | ✅ |
-| **10 ธ.ค.** | พฤ. | 🏖️ วันหยุด | *(วันรัฐธรรมนูญ — ยืดหยุ่น)* พักผ่อน หรือคัดเลือก/ตรวจสอบ `data.yaml` ของ Dataset รถทหารเพิ่มเติม | — | 📋 |
+| **10 ธ.ค.** | พฤ. | Core *(เสร็จก่อนแผน)* | ปิด Phase 2 ครบวงจรบน Colab L4: Resume Stage 1 OBB `coarse_6cls_v2_mil` (Ep 28→50), Eval `val` & `test` รายคลาส, เทรน Stage 2 `ConvNeXt-Tiny` (25 Ep), ทดสอบ Real 2-Stage Video Tracking และอัปโหลด Weights ขึ้น Private HF Hub | `best.pt` (`42.3 MB`), `species_convnext_tiny.pt` (`111.4 MB`), `eval_{val,test}`, HF Model Repo `Pokzy/vehicle-detection-phase2-weights`, อัปเดต Report | ✅ |
 | **11 ธ.ค.** | ศ. | 🛡️ Buffer | เคลียร์งานค้าง + ทดสอบดึงและ Map Dataset รถทหารใน Cell 2.2 + 2.4 พร้อมเช็ก `[AUDIT]` ครบ 6 คลาส (`unmatched_imgs=0`, `bad_cols={}`) | Dataset 6 คลาสพร้อมเทรนบน `/content/data` + Mapping Profile ผ่าน Audit | 📋 |
 
 ---
@@ -73,6 +73,34 @@
 ---
 
 ## 3. บันทึกความคืบหน้ารายวัน (Daily Log Entries)
+
+### 📅 2026-12-10 (วันพฤหัสบดี) — Phase 2 Completion: Stage 1 OBB (Ep 50), Stage 2 `ConvNeXt-Tiny`, Real 2-Stage Tracking & Private HF Release
+* **สถานะ:** ✅ เสร็จสิ้น (ปิด Core Phase 2 ครบทุกขั้นตอนก่อนแผน)
+* **งานที่ทำสำเร็จ (Done):**
+  * **Stage 1 OBB (`coarse_6cls_v2_mil`):** Resume เทรน `yolo11m-obb.pt` (`imgsz=1024`, `batch=16`) บน Colab **NVIDIA L4** จาก Epoch 28 จนครบ **Epoch 50 / 50** เก็บช่วง `close_mosaic=10` (Ep 41–50) ครบสมบูรณ์
+  * **Stage 1 Evaluation (`Cell 3.2`):** รันประเมินผล `coarse_6cls_v2_mil/weights/best.pt` ครบทั้ง `val` และ `test` split พร้อมบันทึก `confusion_matrix_normalized.png`, PR/F1 curves และตารางเทียบ `coarse_6cls_v1` vs `coarse_6cls_v2_mil`
+  * **Stage 2 Species Classifier (`Cell 4.1`):** Auto-extract upright crops (`128×128`) และเทรน **`ConvNeXt-Tiny`** (25 Epochs) ด้วย `WeightedRandomSampler` (`1/√count`), `MIN_TRAIN_SAMPLES=15` และ Macro-F1 checkpointing เซฟลง Drive (`species_convnext_tiny.pt`)
+  * **End-to-End Video Tracking (Real 2-Stage — `Cells 5.1`–`5.2`):** ทดสอบ pipeline จริงครบ 2 ด่าน (`coarse_6cls_v2_mil/weights/best.pt` + `timm` `species_convnext_tiny.pt`) บนคลิป Mixkit Full HD (`339` เฟรม)
+  * **Hugging Face Model Release:** อัปโหลด `best.pt`, `species_convnext_tiny.pt`, `results.csv`, `results.png` และ `eval_{val,test}_confusion_matrix_normalized.png` ขึ้น Private Model Repo (`Pokzy/vehicle-detection-phase2-weights`) และอัปเดตรายงาน [2026-12-08-vehicle-detection-baseline-report.md](../reports/2026-12-08-vehicle-detection-baseline-report.md)
+* **ผลลัพธ์ / ตัวชี้วัด (Metrics & Artifacts):**
+  * **Stage 1 OBB (`coarse_6cls_v2_mil`, 50 Epochs บน L4):**
+    * **Validation (Best Ep 49):** `Precision = 0.7532` | `Recall = 0.5762` | **`mAP50 = 0.6508`** *(พุ่งจาก `0.5292` ที่ Ep 26 → +0.1216)* | **`mAP50-95 = 0.3463`** *(พุ่งจาก `0.2659` ที่ Ep 27 → +0.0804)*
+    * **Test Split (`EVAL_SPLIT='test'`):** Overall `P = 0.7286` | `R = 0.5627` | **`mAP50 = 0.6146`** | **`mAP50-95 = 0.3489`**
+    * **Test Per-Class `mAP50`:** `civilian_light = 0.9151`, `armored_vehicle = 0.8901`, `military_utility = 0.6990`, `civilian_heavy = 0.6534`, `artillery_missile = 0.2730`, `heavy_construction = 0.2567`
+  * **Stage 2 Species Classifier (`ConvNeXt-Tiny`, 25 Epochs, 8 Active Classes):**
+    * **Overall:** **`Best Macro-F1 = 0.7252`** | **`Val Acc = 96.48%`** | **`Balanced Acc = 71.48%`** (ตัด `ltv_humvee`, `suv_van` ออกถูกต้อง)
+    * **Per-Class Validation F1:** `sedan = 0.987` (4,099), `mbt_tank = 0.950` (363, Rec `97.2%`), `truck_cargo = 0.870` (379), `military_truck = 0.811` (132), `mlrs_sam = 0.773` (41), `sph_artillery = 0.710` (17), `mrap = 0.701` (44), `heavy_construction = 0.000` (11) *(7 คลาสหลักที่ไม่รวม `heavy_construction` เฉลี่ย ~0.829 F1)*
+  * **Real 2-Stage Video Tracking (Mixkit Full HD):** `35` unique tracks | `frame_count < 3 = 0` (`min=4`, `max=91`) | `coarse_name = {'civilian_light': 35}` | `fine_species = {'sedan': 33}` + `2` unlocked tracks สั้น (~5 เฟรม) | **0 False Positives เป็นรถทหารบนถนนไฮเวย์**
+  * **Private HF Model Repo:** `https://huggingface.co/Pokzy/vehicle-detection-phase2-weights` (`best.pt` 42.32 MB, `species_convnext_tiny.pt` 111.38 MB, `results.csv`, `results.png`, `eval_{val,test}_confusion_matrix_normalized.png`)
+* **ปัญหา / อุปสรรค (Blockers & Notes):**
+  * Stage 2 คลาส `heavy_construction` มี val support เพียง 11 ภาพ (train 20 ภาพ) ทำให้ F1 เป็น `0.000` และ Stage 1 คลาส `artillery_missile` / `heavy_construction` มีจำนวนตัวอย่างน้อยกว่าคลาสอื่นมาก (~500 boxes เทียบกับ `civilian_light` 103k) จึงเป็นเป้าหมายหลักในการเติมข้อมูลใน Phase 3
+  * `colab-mcp` `get_cells(includeOutputs=true)` บน Cell ที่แสดงรูปหรือ log ยาวจะเกิด timeout 3 นาที — แก้ด้วยการรัน Cell สรุปผลแบบ CPU-only สั้นๆ แทน
+* **แผนสำหรับระยะถัดไป (Phase 3 / Next Steps):**
+  * เติมข้อมูลมุมสูงสำหรับ `artillery_missile` และ `heavy_construction` (ทั้ง Stage 1 OBB และ Stage 2 Crops) เพื่อดัน Recall/F1 ของ 2 คลาสที่ข้อมูลน้อยที่สุด
+  * ทดสอบ Real 2-Stage Video Tracking บนฟุตเทจโดรนที่มีรถทหาร/รถก่อสร้างจริง และปรับจูน Tracking/Voting hyperparameters
+  * *(Stretch)* Export ONNX FP16 + Benchmark FPS/VRAM และเพิ่มโหมด Inference-Only ใน `README.md` ที่โหลด weights ตรงจาก Private HF Hub
+
+---
 
 ### 📅 2026-12-09 (วันพุธ) — Multi-Source OBB Assembly, SAM2.1 `hbb2obb`, Private HF Archive & P2 Mixkit Re-Verify
 * **สถานะ:** ✅ เสร็จสิ้น

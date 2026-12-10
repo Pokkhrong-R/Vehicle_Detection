@@ -1,9 +1,9 @@
 # รายงานผลการทดลองและสถาปัตยกรรมระบบต้นแบบ: การตรวจจับ ติดตาม และจำแนกยานพาหนะมุมมองโดรน (VehicleDetection Phase 1 Baseline)
 
-**วันที่จัดทำ:** 8 ธันวาคม 2026  
-**ชุดข้อมูลต้นแบบ:** `VEDAI 512` (1,246 ภาพ RGB มุมมองทางอากาศ, 3,531 OBB instances — Civilian Baseline)  
-**สภาพแวดล้อมการเทรน:** Google Colab (`Tesla T4 16GB`, Ephemeral SSD `/content/data`, Ultralytics `YOLO11s-OBB`)  
-**โฟลเดอร์ผลลัพธ์อ้างอิง:** `VehicleDetection_Runs/obb/coarse_6cls_v1` และ `VehicleDetection_Runs/track_out`
+**วันที่จัดทำ:** 8 ธันวาคม 2026 *(อัปเดต Phase 2 Pipeline: 9 ธันวาคม 2026 | อัปเดตผล Phase 2 Completion & HF Release: 10 ธันวาคม 2026)*  
+**ชุดข้อมูลต้นแบบ:** `VEDAI 512` (1,246 ภาพ RGB มุมมองทางอากาศ, 3,531 OBB instances — Civilian Baseline) → ขยายสู่ **5 แหล่งข้อมูล (9,389 ภาพ, 125,103 OBBs)** ใน Phase 2  
+**สภาพแวดล้อมการเทรน:** Google Colab (`Tesla T4 16GB` สำหรับ Phase 1 Baseline / `NVIDIA L4 22GB` สำหรับ Phase 2 Full 6-Class)  
+**โฟลเดอร์ผลลัพธ์อ้างอิง:** `VehicleDetection_Runs/obb/coarse_6cls_v1`, `coarse_6cls_v2_mil` และ `VehicleDetection_Runs/track_out`
 
 ---
 
@@ -116,34 +116,122 @@ flowchart TD
 
 ---
 
-## 5. การปรับปรุงระบบหลังวิเคราะห์ผล (P2 Hardening — เสร็จสิ้น 8 ธ.ค.)
+## 5. การปรับปรุงระบบหลังวิเคราะห์ผล (P2 Hardening — เสร็จสิ้น 8–9 ธ.ค.)
 
-จากการวิเคราะห์ `tracks_summary.csv` ได้ดำเนินการแก้ไขในโค้ด Local พร้อมเพิ่ม Unit Tests ครบ **12 / 12 tests**:
+จากการวิเคราะห์ `tracks_summary.csv` ได้ดำเนินการแก้ไขในโค้ด Local พร้อมเพิ่ม Unit Tests ครบ **20 / 20 tests** (รวม Data Pipeline Tests):
 1. **แก้ `coarse_name` ↔ `fine_species` Consistency:**
    * ใน `TemporalVotingAggregator.get_decision()` (`species_classifier.py`) เมื่อ `is_locked=True` ให้ดึง `coarse_name` จาก `taxonomy.fine_to_coarse[best_sp]` โดยตรง
    * ใน `_TrackLifecycle` (`video_pipeline.py`) เก็บ `coarse_counts` (Majority Vote ทั้ง Track) แทนการบันทึกเฉพาะคลาสของเฟรมสุดท้าย
 2. **กรอง Noise Tracks & ปรับจูนเกณฑ์มุมสูง (`configs/pipeline.yaml`):**
    * เพิ่ม `output.min_track_frames: 3` สำหรับกรอง 1–2 frame flicker tracks ออกจาก CSV Summary และ `unique_tracks`
    * ปรับ `detector.conf: 0.25 -> 0.35`, `classifier.min_crop_px: 24 -> 20`, `classifier.min_sharpness: 30.0 -> 15.0`
+3. **ผล Re-Verification หลังแก้ P2 บนคลิป Mixkit Full HD (9 ธ.ค.):**
+   * ประมวลผล `339` เฟรม @ `7.7 Avg FPS`, เหลือ **`39` unique tracks** (ลดลงจาก `69` เพราะตัด noise tracks สั้นกว่า 3 เฟรมออกได้ **100%**, `MIN_FRAME_COUNT=3`)
+   * ความสอดคล้องระหว่าง `coarse_name` กับ `fine_species` เป็น **`100%`** (`civilian_heavy`↔`truck_cargo`: 17 locked + 3 unlocked; `civilian_light`↔`sedan`: 14 locked + 5 unlocked)
 
 ---
 
-## 6. ข้อจำกัดและแผนงานระยะถัดไป (Phase 2)
-1. **เติม Dataset รถทหารมุมมองโดรน (OBB):** คัดกรอง Dataset ที่มีคลาสภาคพื้นดินจริง (`tank`, `apc`, `ifv`, `artillery`, `military_truck`, `humvee`) เพื่อเติม 4 คลาสทหารให้ครบ 6 Coarse Classes แล้วเทรน 60–100 Epochs
-2. **เทรน Species Classifier (`ConvNeXt-Tiny`):** สกัด Upright Crops (128×128) จาก Dataset 6 คลาส ผนวกกับชุดภาพรถทหารเพื่อแทนที่ `MockSpeciesClassifier`
-3. **Hybrid Hosting:** เก็บโค้ด/เอกสารบน **GitHub (Private)** และเก็บ Weights (`best.pt`, `species_convnext_tiny.pt`) + Curated Datasets บน **Hugging Face Hub (Private)**
+## 6. การอัปเกรดสู่ Phase 2 (อัปเดต 9 ธ.ค. 2026): Multi-Source Datasets & เทคนิคที่เพิ่มเข้ามา
+
+### 6.1 การปรับโครงสร้าง Taxonomy เป็น 6 คลาสหลักสมดุล (`configs/taxonomy.yaml`)
+* **ยุบ `armored_wheeled` + `armored_tracked` → `armored_vehicle`:** ชุดข้อมูลรถทหารสาธารณะจำนวนมากติดป้ายรวมเป็น `AFV` หรือ `APC/IFV` ซึ่งไม่สามารถจำแนกล้อยาง/ตีนตะขาบจากมุมสูงได้แน่นอน การยุบเป็นกลุ่มเดียวใน Stage 1 ช่วยตัด Label Noise แล้วค่อยส่งต่อให้ Stage 2 Classifier แยกสายพันธุ์ละเอียด (`mbt_tank`, `mrap`, `apc_wheeled`, `ifv_apc_tracked`)
+* **ยกระดับ `heavy_construction` เป็นคลาสที่ 6 ใน Stage 1:** แยกรถขุด/รถแทรกเตอร์/รถวิศวกรรมออกมาอย่างชัดเจน เพื่อเป็น **Explicit Hard-Negative Buffer** ลดอาการโมเดลจำสับสนระหว่างรถก่อสร้างตีนตะขาบกับรถถัง (`armored_vehicle`)
+
+### 6.2 ชุดข้อมูล 5 แหล่งที่ใช้ประกอบ Phase 2 Dataset (`configs/datasets.yaml`)
+
+| แหล่งข้อมูล | กลุ่ม | แหล่งที่มา / รูปแบบเดิม | จำนวนภาพดิบ | การจัดการก่อนรวม |
+| :--- | :---: | :--- | :---: | :--- |
+| **`vedai_512`** | A (พลเรือน) | GREYC URL / OBB | 1,246 | ใช้ทั้งหมด (RGB `*_co.png`) |
+| **`fair1m`** | A (พลเรือน + รถหนัก) | Hugging Face (`blanchon/FAIR1M`) / XML OBB | 1,733 | เขียน `parse_fair1m_xml` ตัดจุดปิดซ้ำจุดที่ 5 ใน `<points>` |
+| **`aerial_vehicle_obb`** | A (พลเรือน + รถขุด) | Kaggle (`redzapdos123/aerial-vehicle-obb-dataset`) / OBB | 29,125 | สุ่มตัดยอด `max_images: 3000` (`seed=42`) กันภาพพลเรือนท่วม |
+| **`mv_detection_fecl`** | B (ทหาร) | Roboflow (`mvddetection/mv_detection-fecl`) / 5-col HBB | 3,031 | แปลง HBB→OBB ด้วย SAM2.1 (`kept 3,610 OBB`, `masked 1,603 imgs`) |
+| **`mil_det`** | B (ทหาร) | Roboflow (`uavmildec/mil-det`) / 5-col HBB + 14 Polygon | 9,800 | แปลง HBB→OBB ด้วย SAM2.1 + แปลง 14 polygon ตรงด้วย `cv2.minAreaRect` (`kept 5,757 OBB`, `masked 2,038 imgs`) |
+
+*(หมายเหตุ: `mvrsd_dataset` ถูกปิด `enabled: false` เนื่องจากโปรเจกต์ต้นทางบน Roboflow ไม่มี exported version ให้ดึงผ่าน API)*
+
+* **ผลลัพธ์ชุดข้อมูลรวม Phase 2 หลัง Assemble & Dedup (`Cell 2.4`):**
+  * จำนวนภาพรวม **9,389 ภาพ** (`7,511 train` / `1,408 val` / `470 test`) | **125,103 OBB objects** ครบทั้ง 6 คลาส (`civilian_light: 103,051`, `civilian_heavy: 15,074`, `armored_vehicle: 4,998`, `military_utility: 908`, `artillery_missile: 553`, `heavy_construction: 519`)
+  * ผ่านการตรวจด้วยตาผ่าน `visual_qc_grid.jpg` และสำรองเป็น `processed_obb.tar` (`5.5 GB`) บน Private Hugging Face Dataset (`Pokzy/vehicle-detection-obb-processed`)
+
+### 6.3 เทคนิคที่นำมาใช้เพิ่มและเหตุผล (Techniques & Rationales)
+
+| เทคนิคที่เพิ่มเข้ามา | ทำอะไร | เหตุผลที่ต้องใช้ (Why) |
+| :--- | :--- | :--- |
+| **SAM2.1 Auto `hbb2obb` (`rfonod/hbb2obb`)** | ใช้ Segment Anything Model 2.1 (`sam2.1_b`) สกัด Mask ภายในกรอบ HBB แล้วครอบเป็น OBB 9 คอลัมน์ | ชุดข้อมูลรถทหารมุมมองโดรนส่วนใหญ่มีแต่กรอบสี่เหลี่ยมตรง (HBB) หากนำไปปนกับ OBB ตรงๆ จะทำให้โมเดลทายมุมเอียงเพี้ยน |
+| **Post-Filter + Genuine `0°/90°` Preservation** | คัดทิ้งกล่องที่ `min_side_px < 20`, `area_ratio` นอก `[0.15, 1.35]` และคัดทิ้งเฉพาะ exact HBB fallback | ป้องกัน Mask ที่หดตัวหรือล้นกรอบของ SAM เข้าไปปนเปื้อน ขณะเดียวกันไม่เผลอลบรถที่จอดแนวตั้ง/แนวนอน (`0°/90°`) จริงๆ |
+| **Missing-Label Guard (`mask_objects`)** | ถมทับ (mask) พื้นที่ของกล่องที่ถูกคัดทิ้งบนภาพต้นฉบับแทนที่จะลบแค่บรรทัด label | หากลบ label ทิ้งเฉยๆ แต่ตัวรถยังอยู่บนภาพ YOLO จะลงโทษว่าเป็น **Background (False Negative)** ทำให้ Recall ของรถขนาดเล็กตกฮวบ |
+| **pHash Deduplication (`Hamming ≤ 4`) + Seeded Cap** | ตรวจจับและลบภาพซ้ำ/ใกล้เคียงข้ามชุดข้อมูล + สุ่มจำกัดจำนวนภาพพลเรือน (`seed=42`) | ป้องกัน **Data Leakage** ระหว่าง Train/Val/Test และป้องกันคลาสพลเรือนมีสัดส่วนท่วมคลาสรถทหารจนโมเดลเรียนรู้รถทหารได้ไม่ดี |
+| **Drive Chunk Checkpointing + Private HF Fast-Pull** | บันทึกผลแปลง SAM ลง Drive ทีละ 500 ภาพ และแพ็ก `processed_obb.tar` ขึ้น Private HF | กัน Colab ตัด session กลางทางตอนรัน SAM และทำให้รอบเทรนใหม่ (เช่น สลับจาก T4 → L4) ดึงชุดข้อมูลพร้อมเทรนได้ใน ~1–2 นาทีโดยไม่ต้องรัน SAM ซ้ำ |
+| **Stage 2 Imbalance-Aware Training (`Cell 4.1`)** | กรองคลาสที่มี train `< 15` (`MIN_TRAIN_SAMPLES=15`), ใช้ **`WeightedRandomSampler` (`1 / √count`)** + `SAMPLES_PER_EPOCH=10000`, `CosineAnnealingLR` และเซฟ checkpoint จาก **Macro-F1** | ชุด crops ที่สกัดได้มีความเหลื่อมล้ำสูงมาก (`sedan` 77.7% ของ train และ 80.5% ของ val) การใช้ `1/√count` ช่วยดันคลาสรถทหารโดยไม่ overfit รุนแรงเหมือน `1/count` และการวัดด้วย **Macro-F1** แทน Raw Accuracy ทำให้เลือกโมเดลที่แม่นทุกสายพันธุ์จริง ไม่ใช่ทายแต่ `sedan` |
+
+### 6.4 ผลการทดลอง Phase 2 Completion (อัปเดต 10 ธ.ค. 2026)
+
+#### 1) Stage 1 OBB Detector (`coarse_6cls_v2_mil` — `yolo11m-obb`, `imgsz=1024`, 50 Epochs บน NVIDIA L4)
+* **Validation (Best Epoch 49 — ช่วง `close_mosaic=10`):** `Precision = 0.7532` | `Recall = 0.5762` | **`mAP50 = 0.6508`** | **`mAP50-95 = 0.3463`**
+* **Test Split (`EVAL_SPLIT = 'test'`):** Overall `Precision = 0.7286` | `Recall = 0.5627` | **`mAP50 = 0.6146`** | **`mAP50-95 = 0.3489`**
+
+| Class (`test` split) | Precision | Recall | **mAP50** | **mAP50-95** | ข้อสังเกต |
+| :--- | :---: | :---: | :---: | :---: | :--- |
+| `civilian_light` | 0.9217 | 0.8539 | **0.9151** | 0.5001 | แข็งแรงมาก |
+| `armored_vehicle` | 0.8919 | 0.8304 | **0.8901** | 0.5186 | แข็งแรงมาก (รถถัง/ยานเกราะ) |
+| `military_utility` | 0.8067 | 0.6000 | **0.6990** | 0.4473 | ดี |
+| `civilian_heavy` | 0.7731 | 0.5476 | **0.6534** | 0.3696 | ดี |
+| `artillery_missile` | 0.4672 | 0.2857 | **0.2730** | 0.1329 | ตัวอย่างน้อย (553 boxes รวมทุก split) |
+| `heavy_construction` | 0.5107 | 0.2586 | **0.2567** | 0.1251 | ตัวอย่างน้อย (519 boxes รวมทุก split) |
+
+* **เปรียบเทียบ Phase 1 (`coarse_6cls_v1`) vs Phase 2 (`coarse_6cls_v2_mil`):**
+
+| Run | ชุดข้อมูล | Epochs | Best Ep | Best Val mAP50 | Best Val mAP50-95 | Precision | Recall |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| `coarse_6cls_v1` | VEDAI 512 (2 คลาสพลเรือน) | 30 | 25 | 0.8531 | 0.4098 | 0.8203 | 0.8069 |
+| `coarse_6cls_v2_mil` | 5 แหล่งรวม (ครบ 6 คลาส + ทหาร) | 50 | 49 | 0.6508 | 0.3463 | 0.7532 | 0.5762 |
+
+#### 2) Stage 2 Fine-Grained Species Classifier (`ConvNeXt-Tiny`, 25 Epochs, 8 Active Classes)
+* **Overall Validation:** **`Best Macro-F1 = 0.7252`** | **`Val Acc = 96.48%`** | **`Balanced Acc = 71.48%`** *(กรองคลาสที่มี train < 15 ได้แก่ `ltv_humvee`, `suv_van` ออกอัตโนมัติ)*
+
+| Species Class | Precision | Recall | **F1** | Val Support |
+| :--- | :---: | :---: | :---: | :---: |
+| `sedan` | 0.986 | 0.987 | **0.987** | 4,099 |
+| `mbt_tank` | 0.929 | 0.972 | **0.950** | 363 |
+| `truck_cargo` | 0.866 | 0.873 | **0.870** | 379 |
+| `military_truck` | 0.827 | 0.795 | **0.811** | 132 |
+| `mlrs_sam` | 0.723 | 0.829 | **0.773** | 41 |
+| `sph_artillery` | 0.786 | 0.647 | **0.710** | 17 |
+| `mrap` | 0.818 | 0.614 | **0.701** | 44 |
+| `heavy_construction` | 0.000 | 0.000 | **0.000** | 11 |
+
+> **ข้อสังเกต:** 7 คลาสยานพาหนะ/รถทหารทั้งหมดทำคะแนนเฉลี่ยได้ **~0.829 F1** (โดยเฉพาะ `mbt_tank` ได้ `0.950 F1` ที่ Recall `97.2%`) มีเฉพาะ `heavy_construction` ที่มีเพียง 20 train / 11 val crops ที่ยังไม่เพียงพอให้โมเดลเรียนรู้
+
+#### 3) End-to-End Video Tracking (Real 2-Stage Pipeline) & Model Release
+* **Mixkit Highway Full HD (`best.pt` + `species_convnext_tiny.pt`):** ตรวจพบ **35 unique tracks**, `frame_count < 3 = 0` (`min=4`, `max=91`), **`33 / 35` tracks ล็อกเป็น `sedan`** (`species_locked=True`, `conf=1.0`, ตรงกับ `coarse_name=civilian_light` 100%) ส่วนอีก 2 tracks เป็น track สั้น (~5 เฟรม) ที่ยังไม่ครบ voting window และ **ไม่มี False Positive เป็นรถทหารบนทางด่วนพลเรือนเลย**
+* **Private Hugging Face Model Repo:** สำรอง weights และกราฟผลลัพธ์ไว้ที่ `https://huggingface.co/Pokzy/vehicle-detection-phase2-weights` (`obb/coarse_6cls_v2_mil/best.pt` 42.32 MB, `classifier/species_convnext_tiny.pt` 111.38 MB, `results.csv`, `results.png`, `eval_{val,test}_confusion_matrix_normalized.png`)
 
 ---
 
-## 7. เอกสารอ้างอิงและลิขสิทธิ์ชุดข้อมูล (References & Dataset Copyrights)
+## 7. ข้อจำกัดและแผนงานระยะถัดไป (Phase 3 Roadmap)
+1. **เพิ่มข้อมูล 2 คลาสหายาก (`artillery_missile` & `heavy_construction`):** เติมภาพมุมสูงและ crops สำหรับ `heavy_construction` (แก้ F1=`0.000` ใน Stage 2) และ `artillery_missile` (ดัน mAP50 จาก `0.273`)
+2. **ทดสอบฟุตเทจโดรนที่มีรถทหารและรถก่อสร้างจริง:** ตรวจวัด ID-switch, Temporal Voting stability และความแม่นยำการแยก `armored_vehicle` vs `heavy_construction` บนคลิปจริง
+3. **Deployment & Inference Optimization (Stretch):** Export ONNX FP16 / TensorRT เมื่อต้องการ deploy บน Edge/ONNXRuntime, ทำตาราง Benchmark FPS/VRAM และเพิ่มโหมด Inference-Only ที่ดึง weights ตรงจาก Private Hugging Face Hub
+
+---
+
+## 8. เอกสารอ้างอิงและลิขสิทธิ์ชุดข้อมูล (References & Dataset Copyrights)
 
 1. **VEDAI (Vehicle Detection in Aerial Imagery):**
    * **แหล่งที่มา:** https://downloads.greyc.fr/vedai/
    * **ลิขสิทธิ์และเงื่อนไขการใช้งาน:** © Sébastien Razakarivony & Frédéric Jurie (GREYC Laboratory, Université de Caen Normandie / CNRS) — อนุญาตให้ใช้งานเฉพาะเพื่อ **การวิจัยทางวิชาการ การทดลองส่วนบุคคล และการเรียนการสอน** (ไม่อนุญาตให้ใช้งานเชิงพาณิชย์/อุตสาหกรรมโดยไม่ได้รับอนุญาต)
    * **การอ้างอิง (Citation):** Razakarivony, S., & Jurie, F. (2016). *Vehicle detection in aerial imagery: A small target detection benchmark*. Journal of Visual Communication and Image Representation, 34, 187–203.
-2. **วิดีโอทดสอบทางด่วนมุมสูง (Mixkit Stock Video):**
+2. **FAIR1M (Fine-Grained Object Recognition in High-Resolution Remote Sensing Imagery):**
+   * **แหล่งที่มา:** Hugging Face `blanchon/FAIR1M` (Sun et al., ISPRS JPRS 2022)
+3. **Aerial Vehicle OBB Dataset (Kaggle):**
+   * **แหล่งที่มา:** `redzapdos123/aerial-vehicle-obb-dataset` (Kaggle)
+4. **Military Vehicle Aerial Datasets (Roboflow):**
+   * **`mv_detection-fecl`:** Roboflow Workspace `mvddetection`
+   * **`mil-det`:** Roboflow Workspace `uavmildec`
+5. **HBB-to-OBB Conversion Tooling:**
+   * **`rfonod/hbb2obb`** (SAM2.1-based Automatic HBB to OBB Converter): https://github.com/rfonod/hbb2obb
+6. **วิดีโอทดสอบทางด่วนมุมสูง (Mixkit Stock Video):**
    * **ไฟล์อ้างอิง:** `mixkit-highway-with-cars-in-an-overhead-aerial-view-49853-full-hd.mp4`
    * **ลิขสิทธิ์:** Mixkit (Envato) — [Mixkit Stock Video Free License](https://mixkit.co/license/#videoFree) (ไม่แจกจ่ายไฟล์วิดีโอต้นฉบับใน Repository นี้)
-3. **ชุดข้อมูล OBB ที่รองรับใน Mapper (Phase 2):**
-   * **DOTA:** Xia et al. (CVPR 2018) / Ding et al. (IEEE TPAMI 2021)
-   * **FAIR1M:** Sun et al. (ISPRS JPRS 2022)
+7. **DOTA (รองรับใน Mapper):**
+   * Xia et al. (CVPR 2018) / Ding et al. (IEEE TPAMI 2021)
