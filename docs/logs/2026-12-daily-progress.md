@@ -74,6 +74,28 @@
 
 ## 3. บันทึกความคืบหน้ารายวัน (Daily Log Entries)
 
+### 📅 2026-12-14 (วันจันทร์) — Local Gradio UI, Stage-2 Batching & Real GPU/UI Verification
+* **สถานะ:** ✅ เสร็จสิ้น (ปิดข้อ 1 ก่อนเริ่ม Phase 3 Data)
+* **ผู้จัดทำ (Agent):** DeepSeek V4.1 Flash Free (OpenCode; model ID: `deepseek-v4.1-flash-free`)
+* **งานที่ทำสำเร็จ (Done):**
+  * เพิ่ม Local Gradio UI (`vehicle-ui`, extra `ui`) สำหรับอัปโหลดวิดีโอ รัน 2-stage, แสดงตาราง CSV/JSONL และดาวน์โหลดผลลัพธ์
+  * ต่อ Stage-2 crop batching เข้า `VideoPipeline.process_frame` จริง (cap 32), เพิ่ม AMP/FP16 เฉพาะ CUDA, reset tracker/voting state และคืน VRAM เมื่อเปลี่ยน weights หรือกด Clear
+  * แปลงผล `mp4v` → H.264 (`libx264`, `yuv420p`, `faststart`), เพิ่ม guard/ข้อความ error ภาษาไทย และ normalize ค่า `gr.Video`
+  * อัปเดต README/config/pyproject และเพิ่ม tests (UI helpers, empty weights, HF path preservation, Stage-2 batch)
+* **ผลลัพธ์ / ตัวชี้วัด (Metrics & Artifacts):**
+  * **Unit tests:** ผ่าน **27 / 27** (`python -m pytest -q`)
+  * **Real 2-Stage (RTX 3050 6GB):** 30 เฟรม, 11.9s, H.264, VRAM สูงสุด 238.7 MB, ไม่มี warning `half`
+  * **UI E2E (Gradio 6.33):** คลิป 24 เฟรม → 3 tracks, H.264; รัน 2 งานโดย Clear VRAM ระหว่างรอบ (2188 → 1966 MiB); error path ไม่มีวิดีโอขึ้นข้อความไทย; console errors 0
+  * **Commit:** `9fe4b0c` (11 ไฟล์, +1120/−44) — ยังไม่ push
+* **ปัญหา / ข้อมูลที่ยังขาด (Gaps):**
+  * ยังไม่มี image upload ตามถ้อยคำ stretch goal (“วิดีโอ/ภาพทดสอบ”)
+  * โฟลเดอร์ `runs/gradio_ui/run_*` สะสม; ยังไม่มี retention/cleanup
+  * ทดสอบเฉพาะ Gradio 6.33 และยังไม่ได้ทดสอบดาวน์โหลด weights จริงจาก private HF repo
+* **แผนถัดไป:** เริ่ม Phase 3 Data (เติม `artillery_missile` / `heavy_construction`) ตามแผนเดิม
+* **รายละเอียดเพิ่มเติม:** [2026-12-14-gradio-ui-change-report.md](../reports/2026-12-14-gradio-ui-change-report.md)
+
+---
+
 ### 📅 2026-12-10 (วันพฤหัสบดี) — Phase 2 Completion: Stage 1 OBB (Ep 50), Stage 2 `ConvNeXt-Tiny`, Real 2-Stage Tracking & Private HF Release
 * **สถานะ:** ✅ เสร็จสิ้น (ปิด Core Phase 2 ครบทุกขั้นตอนก่อนแผน)
 * **งานที่ทำสำเร็จ (Done):**
