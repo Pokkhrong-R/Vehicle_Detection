@@ -42,6 +42,13 @@ class ImageRecord:
 
 
 @dataclass
+class TestLockEntry:
+    image_rel: str
+    phash_hex: str
+    phash_bits: np.ndarray
+
+
+@dataclass
 class AssemblySummary:
     total_images_seen: int = 0
     duplicates_removed: int = 0
@@ -52,6 +59,10 @@ class AssemblySummary:
     coarse_counts: Dict[str, int] = field(default_factory=dict)
     fine_counts: Dict[str, int] = field(default_factory=dict)
     source_image_counts: Dict[str, int] = field(default_factory=dict)
+    locked_test_total: int = 0
+    locked_test_matched: int = 0
+    locked_test_missing: int = 0
+    locked_copies_deduped: int = 0
 
 
 def compute_phash_bits(image_bgr: np.ndarray, hash_size: int = 8) -> np.ndarray:
@@ -70,6 +81,91 @@ def compute_phash_bits(image_bgr: np.ndarray, hash_size: int = 8) -> np.ndarray:
 
 def hamming_distance(bits_a: np.ndarray, bits_b: np.ndarray) -> int:
     return int(np.count_nonzero(bits_a != bits_b))
+
+
+def phash_bits_to_hex(bits: np.ndarray) -> str:
+    """Serialize a 64-bit pHash to 16 lowercase hex chars (stable for JSONL manifests)."""
+    return np.packbits(bits.astype(np.uint8)).tobytes().hex()
+
+
+def phash_hex_to_bits(hex_str: str) -> np.ndarray:
+    raw = bytes.fromhex(hex_str)
+    if len(raw) != 8:
+        raise ValueError(f"pHash hex must encode 64 bits (16 hex chars), got {hex_str!r}")
+    return np.unpackbits(np.frombuffer(raw, dtype=np.uint8)).astype(np.uint8)
+
+
+def build_test_lock_manifest(processed_root: Path, output_path: Path) -> Dict[str, int]:
+    """Record the pHash of every image in an existing dataset's `test` split.
+
+    The manifest is the pinned identity of the `v2_mil` test set. `assemble_obb_dataset`
+    consumes it via `lock_test_manifest` so those images are never re-shuffled into
+    train/val (and near-duplicates are kept out of train/val entirely).
+    """
+    processed_root = Path(processed_root)
+    test_dir = processed_root / "images" / "test"
+    if not test_dir.is_dir():
+        raise FileNotFoundError(f"Test split directory not found: {test_dir}")
+
+    rows: List[Dict[str, str]] = []
+    for img_path in sorted(
+        p for p in test_dir.rglob("*") if p.is_file() and p.suffix.lower() in IMAGE_EXTS
+    ):
+        image = cv2.imread(str(img_path))
+        if image is None:
+            print(f"[WARN] Unreadable test image skipped from lock manifest: {img_path}")
+            continue
+        rows.append(
+            {
+                "image_rel": img_path.relative_to(processed_root).as_posix(),
+                "phash": phash_bits_to_hex(compute_phash_bits(image)),
+            }
+        )
+
+    if not rows:
+        raise ValueError(f"No readable test images found under: {test_dir}")
+
+    output_path = Path(output_path)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text(
+        "\n".join(json.dumps(row) for row in rows) + "\n", encoding="utf-8"
+    )
+    print(f"[LOCK] Wrote test lock manifest: {output_path} ({len(rows)} images)")
+    return {"images": len(rows)}
+
+
+def load_lock_test_manifest(path: Path) -> List[TestLockEntry]:
+    """Load and validate a `build_test_lock_manifest` JSONL file."""
+    path = Path(path)
+    entries: List[TestLockEntry] = []
+    seen_rels: set[str] = set()
+    for lineno, line in enumerate(
+        path.read_text(encoding="utf-8").splitlines(), start=1
+    ):
+        if not line.strip():
+            continue
+        try:
+            rec = json.loads(line)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"Invalid JSON in lock manifest {path}:{lineno}: {exc}") from exc
+        image_rel = str(rec.get("image_rel") or "").strip()
+        phash_hex = str(rec.get("phash") or "").strip().lower()
+        if not image_rel or not phash_hex:
+            raise ValueError(
+                f"Invalid lock entry at {path}:{lineno} (need image_rel + phash)"
+            )
+        if image_rel in seen_rels:
+            raise ValueError(f"Duplicate image_rel in lock manifest {path}:{lineno}: {image_rel}")
+        try:
+            bits = phash_hex_to_bits(phash_hex)
+        except ValueError as exc:
+            raise ValueError(f"Invalid phash at {path}:{lineno}: {exc}") from exc
+        entries.append(TestLockEntry(image_rel, phash_hex, bits))
+        seen_rels.add(image_rel)
+
+    if not entries:
+        raise ValueError(f"Lock test manifest is empty: {path}")
+    return entries
 
 
 def deduplicate_records(
@@ -101,6 +197,56 @@ def deduplicate_records(
             kept_hashes.append(rec.phash_bits)
 
     return kept, duplicates
+
+
+def _partition_locked_records(
+    records: List[ImageRecord],
+    lock_entries: List[TestLockEntry],
+    max_distance: int,
+) -> Tuple[List[ImageRecord], List[ImageRecord], int, int, List[TestLockEntry]]:
+    """Split records into pinned-test images and unlocked candidates.
+
+    Every record within `max_distance` of a lock entry is treated as that pinned test
+    image, so it can never reach train/val. When several records match one entry (e.g. a
+    recompressed copy in another source), the closest match wins — an exact copy beats a
+    lossy re-encode regardless of source order — and the rest are counted as deduped
+    copies.
+
+    Returns: (locked_kept, unlocked, matched_count, copies_deduped, missing_entries)
+    """
+    for rec in records:
+        if rec.phash_bits is None:
+            image = cv2.imread(str(rec.image_path))
+            if image is None:
+                raise ValueError(f"Unreadable image while hashing: {rec.image_path}")
+            rec.phash_bits = compute_phash_bits(image)
+
+    best_by_entry: Dict[int, Tuple[int, ImageRecord]] = {}
+    unlocked: List[ImageRecord] = []
+    matched_records = 0
+
+    for rec in records:
+        best_idx: Optional[int] = None
+        best_dist = max_distance + 1
+        for idx, entry in enumerate(lock_entries):
+            dist = hamming_distance(rec.phash_bits, entry.phash_bits)
+            if dist < best_dist:
+                best_idx, best_dist = idx, dist
+                if dist == 0:
+                    break
+        if best_idx is None or best_dist > max_distance:
+            unlocked.append(rec)
+            continue
+
+        matched_records += 1
+        prev = best_by_entry.get(best_idx)
+        if prev is None or best_dist < prev[0]:
+            best_by_entry[best_idx] = (best_dist, rec)
+
+    locked_kept = [rec for _, (_, rec) in sorted(best_by_entry.items())]
+    copies = matched_records - len(locked_kept)
+    missing = [entry for idx, entry in enumerate(lock_entries) if idx not in best_by_entry]
+    return locked_kept, unlocked, len(best_by_entry), copies, missing
 
 
 def _parse_source_directory(
@@ -291,8 +437,15 @@ def assemble_obb_dataset(
     phash_max_distance: int = 4,
     keep_empty_images: bool = False,
     imbalance_warn_ratio: float = 0.05,
+    lock_test_manifest: Optional[Path] = None,
 ) -> AssemblySummary:
-    """Merge all sources, deduplicate via pHash, split train/val/test, and export YOLO-OBB + manifest."""
+    """Merge all sources, deduplicate via pHash, split train/val/test, and export YOLO-OBB + manifest.
+
+    `lock_test_manifest` pins an existing test split: every image matching a lock entry
+    (pHash Hamming <= `phash_max_distance`) is forced into `test`, near-duplicates of it
+    are removed from the train/val pool, and the remaining pool is split by the
+    train:val ratio renormalized to exclude the frozen test share.
+    """
     summary = AssemblySummary()
     all_records: List[ImageRecord] = []
 
@@ -326,25 +479,74 @@ def assemble_obb_dataset(
         summary.empty_images_dropped = len(all_records) - len(non_empty)
         all_records = non_empty
 
-    deduped, dup_cnt = deduplicate_records(all_records, max_distance=phash_max_distance)
-    summary.duplicates_removed = dup_cnt
-    summary.kept_images = len(deduped)
+    # Locked-test matching before general dedupe: pinned test images always survive and
+    # their near-duplicates never reach train/val.
+    locked_records: List[ImageRecord] = []
+    missing_lock_entries: List[TestLockEntry] = []
+    locked_paths: set[Path] = set()
 
-    # Deterministic shuffle & train/val/test split
+    if lock_test_manifest is not None:
+        lock_entries = load_lock_test_manifest(lock_test_manifest)
+        summary.locked_test_total = len(lock_entries)
+        (
+            locked_records,
+            unlocked,
+            matched,
+            copies,
+            missing_lock_entries,
+        ) = _partition_locked_records(all_records, lock_entries, phash_max_distance)
+        if matched == 0:
+            raise ValueError(
+                f"Lock test manifest matched 0 images (checked {len(all_records)} records "
+                f"against {len(lock_entries)} entries, Hamming <= {phash_max_distance}). "
+                "Refusing to assemble a dataset whose pinned test split is unsatisfiable."
+            )
+        summary.locked_test_matched = matched
+        summary.locked_test_missing = len(missing_lock_entries)
+        summary.locked_copies_deduped = copies
+        if missing_lock_entries:
+            print(
+                f"[WARN] {len(missing_lock_entries)} locked test images were not found in the "
+                "sourced records (see split_metadata.json)."
+            )
+        deduped, dup_cnt = deduplicate_records(unlocked, max_distance=phash_max_distance)
+        summary.duplicates_removed = dup_cnt
+        summary.kept_images = len(locked_records) + len(deduped)
+        locked_paths = {rec.image_path for rec in locked_records}
+    else:
+        deduped, dup_cnt = deduplicate_records(all_records, max_distance=phash_max_distance)
+        summary.duplicates_removed = dup_cnt
+        summary.kept_images = len(deduped)
+
+    # Deterministic shuffle & split
     rng = random.Random(seed)
     rng.shuffle(deduped)
-    n = len(deduped)
-    n_train = int(round(n * train_ratio))
-    n_val = int(round(n * val_ratio))
-    if n >= 3:
-        n_train = max(1, min(n - 2, n_train))
-        n_val = max(1, min(n - n_train - 1, n_val))
 
-    splits = {
-        "train": deduped[:n_train],
-        "val": deduped[n_train : n_train + n_val],
-        "test": deduped[n_train + n_val :],
-    }
+    if lock_test_manifest is not None:
+        # Test is frozen to the locked images; only train/val shares are renormalized.
+        pool_ratio = max(1e-9, train_ratio + val_ratio)
+        n_rest = len(deduped)
+        n_train = int(round(n_rest * (train_ratio / pool_ratio)))
+        if n_rest >= 2:
+            n_train = max(1, min(n_rest - 1, n_train))
+        splits = {
+            "train": deduped[:n_train],
+            "val": deduped[n_train:],
+            "test": locked_records,
+        }
+    else:
+        n = len(deduped)
+        n_train = int(round(n * train_ratio))
+        n_val = int(round(n * val_ratio))
+        if n >= 3:
+            n_train = max(1, min(n - 2, n_train))
+            n_val = max(1, min(n - n_train - 1, n_val))
+
+        splits = {
+            "train": deduped[:n_train],
+            "val": deduped[n_train : n_train + n_val],
+            "test": deduped[n_train + n_val :],
+        }
 
     if processed_root.exists():
         shutil.rmtree(processed_root)
@@ -381,6 +583,9 @@ def assemble_obb_dataset(
                             "split": sp,
                             "source": rec.source_name,
                             "image_rel": f"images/{sp}/{out_stem}{ext}",
+                            "test_origin": (
+                                "v2_locked" if rec.image_path in locked_paths else "v3_new"
+                            ),
                             "coarse_id": obj.coarse_id,
                             "coarse_name": obj.coarse_name,
                             "fine_species": obj.fine_species,
@@ -414,6 +619,27 @@ def assemble_obb_dataset(
         "\n".join(manifest_lines) + ("\n" if manifest_lines else ""), encoding="utf-8"
     )
 
+    if lock_test_manifest is not None:
+        split_metadata = {
+            "lock_test_manifest": str(lock_test_manifest),
+            "phash_max_distance": phash_max_distance,
+            "locked_test_total": summary.locked_test_total,
+            "locked_test_matched": summary.locked_test_matched,
+            "locked_test_missing": summary.locked_test_missing,
+            "locked_copies_deduped": summary.locked_copies_deduped,
+            "test_images": summary.split_counts.get("test", 0),
+            "test_v2_locked": len(locked_records),
+            "test_v3_new": 0,
+            "missing_locked_images": [
+                entry.image_rel for entry in missing_lock_entries
+            ],
+        }
+        (processed_root / "split_metadata.json").write_text(
+            json.dumps(split_metadata, indent=2) + "\n", encoding="utf-8"
+        )
+        # Ship the exact lock used, so the v3 archive is self-describing.
+        shutil.copy2(lock_test_manifest, processed_root / "test_lock_manifest.jsonl")
+
     _print_assembly_report(summary, taxonomy, imbalance_warn_ratio)
     return summary
 
@@ -429,6 +655,12 @@ def _print_assembly_report(
         f"| pHash duplicates removed={summary.duplicates_removed} | Kept={summary.kept_images}"
     )
     print(f"Splits: {summary.split_counts} | By source: {summary.source_image_counts}")
+    if summary.locked_test_total > 0:
+        print(
+            f"Locked test: matched {summary.locked_test_matched}/{summary.locked_test_total} "
+            f"| missing={summary.locked_test_missing} "
+            f"| duplicate copies deduped={summary.locked_copies_deduped}"
+        )
     if summary.hbb_lines_rejected > 0:
         print(f"[WARN] Rejected {summary.hbb_lines_rejected} raw 5-col HBB lines during assembly.")
 
@@ -456,6 +688,18 @@ def main() -> int:
     parser.add_argument("--raw-root", default=None, type=Path)
     parser.add_argument("--converted-root", default=None, type=Path)
     parser.add_argument("--processed-root", default=None, type=Path)
+    parser.add_argument(
+        "--lock-test-manifest",
+        default=None,
+        type=Path,
+        help="JSONL pHash lock of a previous test split; matching images stay in test.",
+    )
+    parser.add_argument(
+        "--write-test-lock-manifest",
+        default=None,
+        type=Path,
+        help="Only write a pHash lock manifest for --processed-root's test split, then exit.",
+    )
     args = parser.parse_args()
 
     with open(args.datasets_config, "r", encoding="utf-8") as f:
@@ -464,12 +708,17 @@ def main() -> int:
     taxonomy = Taxonomy.from_yaml(args.taxonomy)
     ws = cfg["workspace"]
     asm = cfg.get("assembly", {})
+    processed_root = args.processed_root or Path(ws["processed_root"])
+
+    if args.write_test_lock_manifest is not None:
+        build_test_lock_manifest(processed_root, args.write_test_lock_manifest)
+        return 0
 
     assemble_obb_dataset(
         sources=cfg.get("sources", []),
         raw_root=args.raw_root or Path(ws["raw_root"]),
         converted_root=args.converted_root or Path(ws["converted_root"]),
-        processed_root=args.processed_root or Path(ws["processed_root"]),
+        processed_root=processed_root,
         taxonomy=taxonomy,
         train_ratio=float(asm.get("train_ratio", 0.80)),
         val_ratio=float(asm.get("val_ratio", 0.15)),
@@ -478,6 +727,7 @@ def main() -> int:
         phash_max_distance=int(asm.get("phash_max_distance", 4)),
         keep_empty_images=bool(asm.get("keep_empty_images", False)),
         imbalance_warn_ratio=float(asm.get("imbalance_warn_ratio", 0.05)),
+        lock_test_manifest=args.lock_test_manifest,
     )
     return 0
 

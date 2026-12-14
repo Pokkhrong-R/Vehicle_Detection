@@ -38,16 +38,22 @@ class DatasetInspection:
 
 
 def _load_yolo_names(dataset_dir: Path) -> Dict[int, str]:
-    for yaml_name in ("data.yaml", "dataset.yaml"):
-        candidates = list(dataset_dir.rglob(yaml_name))
-        if candidates:
-            with open(candidates[0], "r", encoding="utf-8") as f:
+    candidates: List[Path] = []
+    for pattern in ("data.yaml", "dataset.yaml", "data.yml", "dataset.yml", "*.yaml", "*.yml"):
+        for path in sorted(dataset_dir.rglob(pattern)):
+            if path.is_file() and path not in candidates:
+                candidates.append(path)
+    for candidate in candidates:
+        try:
+            with open(candidate, "r", encoding="utf-8") as f:
                 cfg = yaml.safe_load(f) or {}
-            raw_names = cfg.get("names", [])
-            if isinstance(raw_names, dict):
-                return {int(k): str(v) for k, v in raw_names.items()}
-            if isinstance(raw_names, list):
-                return {idx: str(v) for idx, v in enumerate(raw_names)}
+        except (OSError, yaml.YAMLError):
+            continue
+        raw_names = cfg.get("names", []) if isinstance(cfg, dict) else []
+        if isinstance(raw_names, dict):
+            return {int(k): str(v) for k, v in raw_names.items()}
+        if isinstance(raw_names, list) and raw_names:
+            return {idx: str(v) for idx, v in enumerate(raw_names)}
     return {}
 
 

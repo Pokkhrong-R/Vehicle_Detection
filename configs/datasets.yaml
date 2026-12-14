@@ -74,6 +74,31 @@ sources:
     mapping_profile: mvrsd
     max_images: null
 
+  # --- Group C: Phase 3 Rare-Class Boosters ---
+  # KIIT-MiTA: 1,700 drone images, 7 classes incl. artillery/missile/radar/MLRS.
+  # Standard train/valid/test YOLO HBB layout nested under KIIT-MiTA/ (handled by
+  # nested split discovery); Soldier labels are dropped by the kiit_mita mapping.
+  # License: CC BY-NC 4.0 (research/non-commercial use only).
+  - name: kiit_mita
+    enabled: true
+    group: C
+    provider: kaggle
+    kaggle_slug: sudipchakrabarty/kiit-mita
+    mapping_profile: kiit_mita
+    max_images: null
+
+  # xView1 overhead tiles (0.3m GSD, 60 classes, YOLO HBB with sidecar labels).
+  # Notebook cell 2.1b selects construction-equipment tiles only (class-focused subset
+  # via select_yolo_subset) before SAM conversion; aircraft/ships/buildings are dropped.
+  # License: CC BY-NC 4.0 (research/non-commercial use only).
+  - name: xview_construction
+    enabled: true
+    group: C
+    provider: kaggle
+    kaggle_slug: ollypowell/xview-yolo-dataset
+    mapping_profile: xview
+    max_images: null          # Subset size is capped during notebook preparation
+
 # Auto HBB-to-OBB conversion settings (rfonod/hbb2obb, SAM-based)
 hbb2obb:
   sam_model: sam2.1_b         # T4 (16GB): sam2.1_b | L4/A100: sam2.1_l

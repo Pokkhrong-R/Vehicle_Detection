@@ -153,6 +153,37 @@ dataset_mappings:
     mcv: {coarse: heavy_construction, fine: heavy_construction}
     cv: {coarse: civilian_light, fine: null}
 
+  # Kaggle sudipchakrabarty/kiit-mita (drone-view military objects, HBB -> SAM OBB)
+  # Label spelling follows the published data.yaml ("Artilary" typo included).
+  kiit_mita:
+    artilary: {coarse: artillery_missile, fine: sph_artillery}
+    artillery: {coarse: artillery_missile, fine: sph_artillery}
+    missile: {coarse: artillery_missile, fine: mlrs_sam}
+    radar: {coarse: artillery_missile, fine: mlrs_sam}
+    m. rocket launcher: {coarse: artillery_missile, fine: mlrs_sam}
+    m rocket launcher: {coarse: artillery_missile, fine: mlrs_sam}
+    m_rocket_launcher: {coarse: artillery_missile, fine: mlrs_sam}
+    mlrs: {coarse: artillery_missile, fine: mlrs_sam}
+    tank: {coarse: armored_vehicle, fine: mbt_tank}
+    vehicle: {coarse: military_utility, fine: null}
+
+  # Kaggle ollypowell/xview-yolo-dataset (0.3m overhead tiles, HBB -> SAM OBB)
+  # Only ground construction equipment is mapped; aircraft/ships/buildings are dropped
+  # by the notebook subset selector and again by this mapping (zero air-class leakage).
+  xview:
+    engineering vehicle: {coarse: heavy_construction, fine: heavy_construction}
+    crane truck: {coarse: heavy_construction, fine: heavy_construction}
+    reach stacker: {coarse: heavy_construction, fine: heavy_construction}
+    straddle carrier: {coarse: heavy_construction, fine: heavy_construction}
+    mobile crane: {coarse: heavy_construction, fine: heavy_construction}
+    dump truck: {coarse: heavy_construction, fine: heavy_construction}
+    haul truck: {coarse: heavy_construction, fine: heavy_construction}
+    scraper/tractor: {coarse: heavy_construction, fine: heavy_construction}
+    front loader/bulldozer: {coarse: heavy_construction, fine: heavy_construction}
+    excavator: {coarse: heavy_construction, fine: heavy_construction}
+    cement mixer: {coarse: heavy_construction, fine: heavy_construction}
+    ground grader: {coarse: heavy_construction, fine: heavy_construction}
+
   military_generic:
     humvee: {coarse: military_utility, fine: ltv_humvee}
     ltv: {coarse: military_utility, fine: ltv_humvee}

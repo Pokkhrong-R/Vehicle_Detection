@@ -1,22 +1,31 @@
+import json
 from pathlib import Path
 
 import cv2
 import numpy as np
+import pytest
 
 from vehicle_detection.data.assemble_obb_dataset import (
     ImageRecord,
     ObjectAnnotation,
     assemble_obb_dataset,
+    build_test_lock_manifest,
     compute_phash_bits,
     deduplicate_records,
+    hamming_distance,
+    load_lock_test_manifest,
+    phash_bits_to_hex,
 )
+from vehicle_detection.data import assemble_obb_dataset as assemble_module
 from vehicle_detection.data.convert_hbb2obb import (
+    _find_split_dirs,
     _split_hbb_and_direct_obb_lines,
     run_hbb2obb_on_dataset,
     validate_and_filter_obb_file,
 )
 from vehicle_detection.data.extract_rotated_crops import extract_crops_from_manifest
-from vehicle_detection.data.inspect_datasets import inspect_single_dataset
+from vehicle_detection.data.inspect_datasets import _load_yolo_names, inspect_single_dataset
+from vehicle_detection.data.select_yolo_subset import select_flat_yolo_subset
 from vehicle_detection.data.visual_qc import create_visual_qc_grid
 from vehicle_detection.taxonomy import Taxonomy
 
@@ -447,5 +456,431 @@ def test_convert_hbb2obb_polygon_and_checkpoint_resume(tmp_path: Path, monkeypat
     assert len(sam_calls) == 0
     assert (conv_dir / "train" / "images" / "img0.jpg").exists()
     assert (conv_dir / "train" / "images" / "img1.jpg").exists()
+
+
+def _write_test_lock(path: Path, items: list[tuple[str, np.ndarray]]) -> None:
+    lines = [
+        json.dumps({"image_rel": rel, "phash": phash_bits_to_hex(bits)})
+        for rel, bits in items
+    ]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def _make_obb_source(source_dir: Path, stems: list[str], seed_base: int) -> None:
+    (source_dir / "labels").mkdir(parents=True, exist_ok=True)
+    (source_dir / "data.yaml").write_text("names: ['excavator']\n", encoding="utf-8")
+    for offset, stem in enumerate(stems):
+        _make_textured_image(source_dir / "images" / f"{stem}.jpg", seed=seed_base + offset)
+        (source_dir / "labels" / f"{stem}.txt").write_text(
+            "0 0.20 0.20 0.40 0.20 0.40 0.40 0.20 0.40\n", encoding="utf-8"
+        )
+
+
+def test_build_and_load_test_lock_manifest_roundtrip(tmp_path: Path):
+    proc = tmp_path / "processed_v2"
+    expected_rels = set()
+    for i in range(3):
+        rel = f"images/test/mil_{i:06d}_stem{i}.jpg"
+        _make_textured_image(proc / rel, seed=400 + i)
+        expected_rels.add(rel)
+    _make_textured_image(proc / "images" / "train" / "mil_000000_train.jpg", seed=450)
+
+    out = tmp_path / "v2_test_lock.jsonl"
+    stats = build_test_lock_manifest(proc, out)
+    assert stats["images"] == 3
+
+    entries = load_lock_test_manifest(out)
+    assert len(entries) == 3
+    assert {e.image_rel for e in entries} == expected_rels
+    assert all(len(e.phash_hex) == 16 for e in entries)
+    assert all(e.phash_bits.shape == (64,) for e in entries)
+
+
+def test_assemble_locked_v2_test_images_stay_in_test(tmp_path: Path):
+    tax = Taxonomy.from_yaml(TAXONOMY_PATH)
+    raw_root = tmp_path / "raw"
+    conv_root = tmp_path / "converted"
+    proc_root = tmp_path / "processed"
+    src = raw_root / "fair1m"
+    stems = [f"lock{i}" for i in range(10)]
+    _make_obb_source(src, stems, seed_base=500)
+
+    locked_stems = [stems[1], stems[4], stems[7]]
+    lock_items = []
+    for stem in locked_stems:
+        img = cv2.imread(str(src / "images" / f"{stem}.jpg"))
+        lock_items.append((f"images/test/old_{stem}.jpg", compute_phash_bits(img)))
+    lock_path = tmp_path / "v2_test_lock.jsonl"
+    _write_test_lock(lock_path, lock_items)
+
+    summary = assemble_obb_dataset(
+        [{"name": "fair1m", "enabled": True, "mapping_profile": "fair1m"}],
+        raw_root,
+        conv_root,
+        proc_root,
+        tax,
+        lock_test_manifest=lock_path,
+    )
+
+    assert summary.locked_test_total == 3
+    assert summary.locked_test_matched == 3
+    assert summary.locked_test_missing == 0
+    assert summary.locked_copies_deduped == 0
+    assert summary.split_counts == {"train": 6, "val": 1, "test": 3}
+
+    test_stems = {p.stem for p in (proc_root / "images" / "test").glob("*.jpg")}
+    assert len(test_stems) == 3
+    for stem in locked_stems:
+        assert any(name.endswith(f"_{stem}") for name in test_stems)
+
+    meta = json.loads((proc_root / "split_metadata.json").read_text(encoding="utf-8"))
+    assert meta["locked_test_matched"] == 3
+    assert meta["test_images"] == 3
+    assert meta["test_v2_locked"] == 3
+    assert meta["test_v3_new"] == 0
+    assert (proc_root / "test_lock_manifest.jsonl").read_text(encoding="utf-8") == (
+        lock_path.read_text(encoding="utf-8")
+    )
+
+    manifest_rows = [
+        json.loads(line)
+        for line in (proc_root / "fine_labels_manifest.jsonl").read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    test_origins = {row["test_origin"] for row in manifest_rows if row["split"] == "test"}
+    assert test_origins == {"v2_locked"}
+
+
+def test_assemble_lock_priority_prevents_train_leakage(tmp_path: Path):
+    tax = Taxonomy.from_yaml(TAXONOMY_PATH)
+    raw_root = tmp_path / "raw"
+    conv_root = tmp_path / "converted"
+    proc_root = tmp_path / "processed"
+
+    # Original locked image lives in the SECOND source; a recompressed copy is
+    # in the FIRST source, so plain arrival-order dedupe would keep the copy and
+    # put it in train/val while the locked original is dropped.
+    early = raw_root / "early_src"
+    late = raw_root / "late_src"
+    _make_obb_source(early, ["copy0", "early1", "early2"], seed_base=600)
+    _make_obb_source(late, ["orig0", "late1", "late2", "late3", "late4"], seed_base=610)
+    original = cv2.imread(str(late / "images" / "orig0.jpg"))
+    cv2.imwrite(
+        str(early / "images" / "copy0.jpg"),
+        original,
+        [int(cv2.IMWRITE_JPEG_QUALITY), 75],
+    )
+    lock_bits = compute_phash_bits(original)
+    copy_bits = compute_phash_bits(cv2.imread(str(early / "images" / "copy0.jpg")))
+    copy_distance = hamming_distance(lock_bits, copy_bits)
+    # Setup guard: the early copy MUST be a near-duplicate under the policy (1..4 bits)
+    # so this test exercises "closest match wins", not "copy is far enough to ignore".
+    assert 1 <= copy_distance <= 4
+    lock_path = tmp_path / "v2_test_lock.jsonl"
+    _write_test_lock(lock_path, [("images/test/old_orig0.jpg", lock_bits)])
+
+    summary = assemble_obb_dataset(
+        [
+            {"name": "early_src", "enabled": True, "mapping_profile": "fair1m"},
+            {"name": "late_src", "enabled": True, "mapping_profile": "fair1m"},
+        ],
+        raw_root,
+        conv_root,
+        proc_root,
+        tax,
+        lock_test_manifest=lock_path,
+    )
+
+    assert summary.locked_test_matched == 1
+    assert summary.locked_copies_deduped == 1
+    assert summary.split_counts["test"] == 1
+    test_files = list((proc_root / "images" / "test").glob("*.jpg"))
+    assert len(test_files) == 1
+    assert test_files[0].stem.startswith("late_src_")
+    assert test_files[0].stem.endswith("_orig0")
+
+    # No train/val image may be within the pHash leakage threshold of locked test.
+    for split in ("train", "val"):
+        for img_path in (proc_root / "images" / split).glob("*.jpg"):
+            bits = compute_phash_bits(cv2.imread(str(img_path)))
+            assert int(np.count_nonzero(bits != lock_bits)) > 4
+
+
+def test_assemble_raises_when_lock_manifest_matches_nothing(tmp_path: Path):
+    tax = Taxonomy.from_yaml(TAXONOMY_PATH)
+    raw_root = tmp_path / "raw"
+    conv_root = tmp_path / "converted"
+    proc_root = tmp_path / "processed"
+    src = raw_root / "fair1m"
+    _make_obb_source(src, ["only0", "only1"], seed_base=700)
+    unrelated_bits = compute_phash_bits(
+        cv2.imread(str(src / "images" / "only0.jpg"))
+    )[::-1].copy()
+    # Reverse bit order -> guaranteed Hamming distance 64 from the source image.
+    lock_path = tmp_path / "v2_test_lock.jsonl"
+    _write_test_lock(lock_path, [("images/test/missing.jpg", unrelated_bits)])
+
+    with pytest.raises(ValueError, match="matched 0"):
+        assemble_obb_dataset(
+            [{"name": "fair1m", "enabled": True, "mapping_profile": "fair1m"}],
+            raw_root,
+            conv_root,
+            proc_root,
+            tax,
+            lock_test_manifest=lock_path,
+        )
+
+
+def test_main_writes_test_lock_manifest_cli(tmp_path: Path, monkeypatch):
+    import sys
+
+    cfg_path = tmp_path / "datasets.yaml"
+    cfg_path.write_text(
+        "workspace:\n"
+        f"  raw_root: {tmp_path / 'raw'}\n"
+        f"  converted_root: {tmp_path / 'converted'}\n"
+        f"  processed_root: {tmp_path / 'processed'}\n"
+        "sources: []\n"
+        "assembly: {}\n",
+        encoding="utf-8",
+    )
+    proc_root = tmp_path / "processed"
+    _make_textured_image(proc_root / "images" / "test" / "cli0.jpg", seed=800)
+    out_path = tmp_path / "v2_test_lock.jsonl"
+
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "assemble_obb_dataset",
+            "--datasets-config",
+            str(cfg_path),
+            "--taxonomy",
+            str(TAXONOMY_PATH),
+            "--processed-root",
+            str(proc_root),
+            "--write-test-lock-manifest",
+            str(out_path),
+        ],
+    )
+
+    assert assemble_module.main() == 0
+    entries = load_lock_test_manifest(out_path)
+    assert [e.image_rel for e in entries] == ["images/test/cli0.jpg"]
+
+
+def test_find_split_dirs_supports_nested_kaggle_layout(tmp_path: Path):
+    root = tmp_path / "KIIT-MiTA"
+    for split, seed in (("train", 900), ("valid", 901), ("test", 902)):
+        (root / split / "images").mkdir(parents=True)
+        (root / split / "labels").mkdir(parents=True)
+        _make_textured_image(root / split / "images" / "scene.jpg", seed=seed)
+        (root / split / "labels" / "scene.txt").write_text(
+            "0 0.5 0.5 0.2 0.1\n", encoding="utf-8"
+        )
+
+    found = {name: (img_dir, lbl_dir) for name, img_dir, lbl_dir in _find_split_dirs(tmp_path)}
+    assert set(found) == {"train", "valid", "test"}
+    assert found["train"][0] == root / "train" / "images"
+    assert found["valid"][1] == root / "valid" / "labels"
+
+
+def test_load_yolo_names_supports_kaggle_yml_filename(tmp_path: Path):
+    (tmp_path / "KIIT-MiTA.yml").write_text(
+        "names:\n  - Artilary\n  - Missile\n  - Tank\nnc: 3\n", encoding="utf-8"
+    )
+    assert _load_yolo_names(tmp_path) == {
+        0: "Artilary",
+        1: "Missile",
+        2: "Tank",
+    }
+
+
+def test_convert_nested_kaggle_hbb_dataset_copies_metadata(tmp_path: Path, monkeypatch):
+    import shutil
+    import subprocess
+
+    raw_root = tmp_path / "raw_kiit"
+    conv_root = tmp_path / "conv_kiit"
+    nested = raw_root / "KIIT-MiTA"
+    for split, seed in (("train", 910), ("valid", 911)):
+        (nested / split / "images").mkdir(parents=True)
+        (nested / split / "labels").mkdir(parents=True)
+        _make_textured_image(nested / split / "images" / "scene.jpg", seed=seed)
+        (nested / split / "labels" / "scene.txt").write_text(
+            "0 0.5 0.5 0.2 0.1\n", encoding="utf-8"
+        )
+    (nested / "KIIT-MiTA.yml").write_text(
+        "names: ['Artilary', 'Tank']\nnc: 2\n", encoding="utf-8"
+    )
+
+    def fake_run(cmd, check=True):
+        lbl_dir = Path(cmd[cmd.index("--hbb_dir") + 1])
+        out_dir = Path(cmd[cmd.index("--obb_dir") + 1])
+        out_dir.mkdir(parents=True, exist_ok=True)
+        for txt in lbl_dir.glob("*.txt"):
+            (out_dir / txt.name).write_text(
+                "0 0.40 0.40 0.60 0.40 0.60 0.60 0.40 0.60\n", encoding="utf-8"
+            )
+
+    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/hbb2obb")
+    monkeypatch.setattr(subprocess, "run", fake_run)
+
+    run_hbb2obb_on_dataset(
+        source_name="kiit_mita",
+        raw_dataset_dir=raw_root,
+        converted_dataset_dir=conv_root,
+        chunk_size=10,
+    )
+
+    assert (conv_root / "KIIT-MiTA.yml").exists()
+    assert (conv_root / "train" / "labels" / "scene.txt").exists()
+    assert (conv_root / "valid" / "images" / "scene.jpg").exists()
+    assert _load_yolo_names(conv_root) == {0: "Artilary", 1: "Tank"}
+
+
+def test_phase3_rare_class_dataset_mappings():
+    tax = Taxonomy.from_yaml(TAXONOMY_PATH)
+
+    assert tax.map_dataset_label("kiit_mita", "Artilary") == (
+        4,
+        "artillery_missile",
+        "sph_artillery",
+    )
+    assert tax.map_dataset_label("kiit_mita", "M. Rocket Launcher") == (
+        4,
+        "artillery_missile",
+        "mlrs_sam",
+    )
+    assert tax.map_dataset_label("kiit_mita", "Tank") == (
+        3,
+        "armored_vehicle",
+        "mbt_tank",
+    )
+    assert tax.map_dataset_label("kiit_mita", "Soldier") is None
+
+    for label in (
+        "Engineering Vehicle",
+        "Excavator",
+        "Front loader/Bulldozer",
+        "Dump Truck",
+        "Crane Truck",
+    ):
+        assert tax.map_dataset_label("xview", label) == (
+            5,
+            "heavy_construction",
+            "heavy_construction",
+        )
+    assert tax.map_dataset_label("xview", "Fixed-wing Aircraft") is None
+
+
+def test_select_flat_yolo_subset_replaces_output_symlink_without_deleting_source(
+    tmp_path: Path,
+):
+    src = tmp_path / "cache" / "xview"
+    images_dir = src / "images"
+    images_dir.mkdir(parents=True)
+    (src / "dataset.yaml").write_text("names: ['Excavator', 'Building']\n", encoding="utf-8")
+    _make_textured_image(images_dir / "a.jpg", seed=960)
+    (images_dir / "a.txt").write_text(
+        "0 0.50 0.50 0.20 0.20\n1 0.20 0.20 0.10 0.10\n", encoding="utf-8"
+    )
+
+    output = tmp_path / "raw" / "xview_construction"
+    output.parent.mkdir(parents=True)
+    try:
+        output.symlink_to(src, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("Directory symlinks are not permitted on this platform")
+
+    stats = select_flat_yolo_subset(
+        source_dir=src, output_dir=output, keep_class_names=["excavator"]
+    )
+
+    assert stats == {"train": 1}
+    assert not output.is_symlink()
+    assert (src / "images" / "a.jpg").exists()
+    assert (output / "train" / "images" / "a.jpg").exists()
+
+
+def test_pull_kaggle_falls_back_to_direct_download(tmp_path: Path, monkeypatch):
+    import sys
+    import types
+    import zipfile
+
+    from vehicle_detection.data import pull_datasets
+
+    fake_kagglehub = types.ModuleType("kagglehub")
+
+    def _boom(slug):
+        raise RuntimeError("401 unauthorized")
+
+    fake_kagglehub.dataset_download = _boom  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "kagglehub", fake_kagglehub)
+
+    calls = []
+
+    def fake_urlretrieve(url, filename):
+        calls.append(url)
+        with zipfile.ZipFile(filename, "w") as zf:
+            zf.writestr("nested/train/images/a.jpg", b"fake-jpg")
+            zf.writestr("nested/data.yaml", "names: ['Excavator']\n")
+        return (filename, None)
+
+    monkeypatch.setattr(pull_datasets, "urlretrieve", fake_urlretrieve)
+
+    target = tmp_path / "raw_data" / "demo_kaggle"
+    out = pull_datasets._pull_kaggle("owner/demo", target, "demo_kaggle")
+
+    assert out == target
+    assert calls == ["https://www.kaggle.com/api/v1/datasets/download/owner/demo"]
+    assert (target / "nested" / "train" / "images" / "a.jpg").read_bytes() == b"fake-jpg"
+    assert (target / "nested" / "data.yaml").exists()
+
+
+def test_select_flat_yolo_subset_keeps_target_class_and_split(tmp_path: Path):
+    src = tmp_path / "xview_flat"
+    images_dir = src / "images"
+    images_dir.mkdir(parents=True)
+    (src / "data.yaml").write_text(
+        "names: ['Excavator', 'Building', 'Aircraft']\n", encoding="utf-8"
+    )
+    # Image A: target + non-target. Image B: only non-target. Image C: target.
+    _make_textured_image(images_dir / "a.jpg", seed=950)
+    _make_textured_image(images_dir / "b.jpg", seed=951)
+    _make_textured_image(images_dir / "c.jpg", seed=952)
+    (images_dir / "a.txt").write_text(
+        "0 0.50 0.50 0.20 0.20\n1 0.20 0.20 0.10 0.10\n", encoding="utf-8"
+    )
+    (images_dir / "b.txt").write_text("1 0.30 0.30 0.10 0.10\n", encoding="utf-8")
+    (images_dir / "c.txt").write_text("0 0.40 0.40 0.30 0.10\n", encoding="utf-8")
+    splits_dir = src / "YOLO_cfg"
+    splits_dir.mkdir()
+    (splits_dir / "train.txt").write_text(
+        "/kaggle/input/x/images/a.jpg\n/kaggle/input/x/images/b.jpg\n", encoding="utf-8"
+    )
+    (splits_dir / "val.txt").write_text(
+        "/kaggle/input/x/images/c.jpg\n", encoding="utf-8"
+    )
+
+    out = tmp_path / "xview_subset"
+    stats = select_flat_yolo_subset(
+        src,
+        out,
+        keep_class_names=["excavator"],
+        split_files={
+            "train": splits_dir / "train.txt",
+            "val": splits_dir / "val.txt",
+        },
+    )
+
+    assert stats == {"train": 1, "val": 1}
+    assert (out / "train" / "images" / "a.jpg").exists()
+    assert (out / "val" / "images" / "c.jpg").exists()
+    assert not (out / "train" / "images" / "b.jpg").exists()
+    kept_label = (out / "train" / "labels" / "a.txt").read_text(encoding="utf-8")
+    assert kept_label.strip() == "0 0.50 0.50 0.20 0.20"
+    # Full class-name list must survive so class IDs still map correctly downstream.
+    assert _load_yolo_names(out) == {0: "Excavator", 1: "Building", 2: "Aircraft"}
 
 

@@ -224,13 +224,30 @@ def validate_and_filter_obb_file(
 
 
 def _find_split_dirs(dataset_dir: Path) -> List[Tuple[str, Path, Path]]:
-    """Locate (split_name, images_dir, labels_dir) pairs inside a Roboflow/YOLO directory."""
+    """Locate (split_name, images_dir, labels_dir) pairs inside a Roboflow/YOLO directory.
+
+    Supports flat layouts (`train/images`), flat datasets (`images` + `labels`), and
+    Kaggle-style nested bundles (`dataset-root/train/images` under a wrapper folder).
+    """
     splits: List[Tuple[str, Path, Path]] = []
     for split in ("train", "valid", "val", "test"):
         img_d = dataset_dir / split / "images"
         lbl_d = dataset_dir / split / "labels"
         if img_d.exists() and lbl_d.exists():
             splits.append((split, img_d, lbl_d))
+    if not splits:
+        # Kaggle zips often nest the real dataset one or two folders deep.
+        for split in ("train", "valid", "val", "test"):
+            candidates = sorted(
+                (p for p in dataset_dir.rglob(split) if p.is_dir()),
+                key=lambda p: len(p.parts),
+            )
+            for cand in candidates:
+                img_d = cand / "images"
+                lbl_d = cand / "labels"
+                if img_d.is_dir() and lbl_d.is_dir():
+                    splits.append((split, img_d, lbl_d))
+                    break
     if not splits:
         img_d = dataset_dir / "images"
         lbl_d = dataset_dir / "labels"
@@ -366,9 +383,25 @@ def run_hbb2obb_on_dataset(
     checkpoint_src_dir = (checkpoint_dir / source_name) if checkpoint_dir is not None else None
     _restore_checkpoints(checkpoint_src_dir, converted_dataset_dir)
 
-    # Copy data.yaml so downstream assembly retains source class names
-    for yml in raw_dataset_dir.glob("*.yaml"):
-        shutil.copy2(yml, converted_dataset_dir / yml.name)
+    # Copy data.yaml / *.yml so downstream assembly retains source class names.
+    # Kaggle bundles often keep metadata beside a nested wrapper folder (e.g. KIIT-MiTA/).
+    meta_dirs = {raw_dataset_dir}
+    for _, img_dir, _ in splits:
+        for depth in (2, 3):
+            cand = img_dir.parents[depth - 1]
+            if cand == raw_dataset_dir or raw_dataset_dir in cand.parents:
+                meta_dirs.add(cand)
+    copied_meta: set[str] = set()
+    for meta_dir in sorted(meta_dirs, key=lambda p: len(p.parts)):
+        for yml in sorted(
+            p
+            for p in meta_dir.glob("*")
+            if p.is_file() and p.suffix.lower() in {".yaml", ".yml"}
+        ):
+            if yml.name in copied_meta:
+                continue
+            shutil.copy2(yml, converted_dataset_dir / yml.name)
+            copied_meta.add(yml.name)
 
     total = HBB2OBBFilterStats()
     for split_name, img_dir, hbb_lbl_dir in splits:

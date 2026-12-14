@@ -64,20 +64,43 @@ def _pull_vedai(src: Dict[str, Any], target_dir: Path) -> Path:
     return target_dir
 
 
-def _pull_kaggle(slug: str, target_dir: Path, name: str) -> Path:
-    import kagglehub  # type: ignore[import-not-found]
+def _download_kaggle_zip(slug: str, target_dir: Path) -> None:
+    """Download a public Kaggle dataset via the unauthenticated HTTP API (zip)."""
+    target_dir.parent.mkdir(parents=True, exist_ok=True)
+    archive = target_dir.parent / f".{target_dir.name}_kaggle.zip"
+    url = f"https://www.kaggle.com/api/v1/datasets/download/{slug}"
+    print(f"[PULL] {slug}: falling back to direct HTTP download ({url})...")
+    try:
+        urlretrieve(url, archive)
+        shutil.unpack_archive(str(archive), str(target_dir))
+    finally:
+        archive.unlink(missing_ok=True)
 
+
+def _pull_kaggle(slug: str, target_dir: Path, name: str) -> Path:
     print(f"[PULL] {name}: downloading Kaggle dataset '{slug}'...")
-    cache_path = Path(kagglehub.dataset_download(slug))
+    cache_path: Optional[Path] = None
+    try:
+        import kagglehub  # type: ignore[import-not-found]
+
+        cache_path = Path(kagglehub.dataset_download(slug))
+    except Exception as exc:  # missing credentials / no network / kagglehub API change
+        print(f"[WARN] kagglehub failed for '{slug}' ({exc}); retrying via direct HTTP API.")
+
     target_dir.parent.mkdir(parents=True, exist_ok=True)
     if target_dir.is_symlink():
         target_dir.unlink()
     elif target_dir.exists():
         shutil.rmtree(target_dir)
-    try:
-        os.symlink(cache_path.resolve(), target_dir)
-    except OSError:
-        shutil.copytree(cache_path, target_dir)
+
+    if cache_path is not None:
+        try:
+            os.symlink(cache_path.resolve(), target_dir)
+        except OSError:
+            shutil.copytree(cache_path, target_dir)
+        return target_dir
+
+    _download_kaggle_zip(slug, target_dir)
     return target_dir
 
 
