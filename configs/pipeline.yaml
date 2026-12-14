@@ -24,6 +24,8 @@ classifier:
   min_sharpness: 15.0              # Laplacian variance threshold to reject motion-blurred crops
   pad_ratio: 0.15                  # Context padding around rotated OBB crop
   device: auto
+  half: false                      # CLI default FP32; the Gradio UI forces FP16 on CUDA
+  max_batch_size: 32               # Max crops per classifier forward pass (VRAM guard)
 
 voting:
   ema_alpha: 0.35                  # Exponential moving average decay for temporal smoothing

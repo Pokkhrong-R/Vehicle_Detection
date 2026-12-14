@@ -1,5 +1,6 @@
 from .cropper import CropResult, extract_rotated_obb_crop
 from .species_classifier import (
+    MAX_CLASSIFIER_BATCH_SIZE,
     BaseSpeciesClassifier,
     MockSpeciesClassifier,
     TemporalVotingAggregator,
@@ -10,6 +11,7 @@ from .species_classifier import (
 __all__ = [
     "CropResult",
     "extract_rotated_obb_crop",
+    "MAX_CLASSIFIER_BATCH_SIZE",
     "BaseSpeciesClassifier",
     "MockSpeciesClassifier",
     "TimmSpeciesClassifier",

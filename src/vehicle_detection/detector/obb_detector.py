@@ -19,6 +19,9 @@ class BaseOBBDetector(ABC):
     def track_frame(self, frame_bgr: np.ndarray) -> List[OBBDetection]:
         """Run OBB detection and multi-object tracking on a single BGR frame."""
 
+    def reset_tracker(self) -> None:
+        """Reset tracker state between independent videos (no-op by default)."""
+
 
 class YOLOOBBDetector(BaseOBBDetector):
     """Ultralytics YOLO11-OBB detector with BoT-SORT Visual CMC tracking."""
@@ -48,6 +51,7 @@ class YOLOOBBDetector(BaseOBBDetector):
         self.iou = iou
         self.device = None if device == "auto" else device
         self.half = half
+        self._precision_kwargs = _resolve_precision_kwargs(half=half, device=self.device)
         self.tracker_config = str(tracker_config) if tracker_config else "botsort.yaml"
         self.model = YOLO(str(weights))
 
@@ -59,7 +63,7 @@ class YOLOOBBDetector(BaseOBBDetector):
             conf=self.conf,
             iou=self.iou,
             device=self.device,
-            half=self.half,
+            **self._precision_kwargs,
             tracker=self.tracker_config,
             verbose=False,
         )
@@ -104,6 +108,10 @@ class YOLOOBBDetector(BaseOBBDetector):
             )
         return detections
 
+    def reset_tracker(self) -> None:
+        """Drop the persistent Ultralytics predictor and its per-video tracker state."""
+        self.model.predictor = None
+
 
 class MockOBBDetector(BaseOBBDetector):
     """Deterministic mock detector for offline unit/smoke testing without GPU."""
@@ -147,6 +155,35 @@ class MockOBBDetector(BaseOBBDetector):
                 track_id=2,
             ),
         ]
+
+
+def _resolve_precision_kwargs(half: bool, device: Optional[str]) -> Dict[str, Any]:
+    """Return the precision argument accepted by the installed Ultralytics version.
+
+    Ultralytics >= 8.4 replaced the deprecated `half` flag with `quantize=16`.
+    FP16 is only requested on CUDA devices so CPU/MPS fallbacks stay in FP32.
+    """
+    device_str = "" if device is None else str(device).lower()
+    if device is not None and not (
+        device_str.startswith("cuda") or device_str.isdigit()
+    ):
+        half = False
+    elif device is None:
+        try:
+            import torch
+
+            half = bool(half) and torch.cuda.is_available()
+        except Exception:
+            half = False
+
+    try:
+        from ultralytics.cfg import DEFAULT_CFG
+
+        if hasattr(DEFAULT_CFG, "quantize"):
+            return {"quantize": 16 if half else None}
+    except Exception:
+        pass
+    return {"half": bool(half)}
 
 
 def build_detector(cfg: Dict[str, Any], taxonomy: Taxonomy) -> BaseOBBDetector:

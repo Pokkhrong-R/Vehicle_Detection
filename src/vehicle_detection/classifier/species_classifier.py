@@ -5,13 +5,19 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 import cv2
 import numpy as np
 
 from vehicle_detection.taxonomy import Taxonomy
 from vehicle_detection.types import SpeciesDecision
+
+MAX_CLASSIFIER_BATCH_SIZE = 32
+
+
+def _clamp_batch_size(value: int) -> int:
+    return max(1, min(MAX_CLASSIFIER_BATCH_SIZE, int(value)))
 
 
 class BaseSpeciesClassifier(ABC):
@@ -22,6 +28,22 @@ class BaseSpeciesClassifier(ABC):
         self, crop_bgr: np.ndarray, coarse_name: Optional[str] = None
     ) -> Dict[str, float]:
         """Return probability distribution over fine-grained species names."""
+
+    def predict_probs_batch(
+        self,
+        crops_bgr: List[np.ndarray],
+        coarse_names: Optional[List[Optional[str]]] = None,
+    ) -> List[Dict[str, float]]:
+        """Return per-crop probability distributions.
+
+        Backends that support true batching should override this method; the
+        default preserves per-crop behaviour for simpler implementations.
+        """
+        names = coarse_names or [None] * len(crops_bgr)
+        return [
+            self.predict_probs(crop, coarse_name=name)
+            for crop, name in zip(crops_bgr, names)
+        ]
 
 
 class TimmSpeciesClassifier(BaseSpeciesClassifier):
@@ -34,6 +56,8 @@ class TimmSpeciesClassifier(BaseSpeciesClassifier):
         weights: Optional[str | Path] = None,
         input_size: int = 128,
         device: str = "auto",
+        half: bool = False,
+        max_batch_size: int = MAX_CLASSIFIER_BATCH_SIZE,
     ) -> None:
         try:
             import timm
@@ -47,10 +71,12 @@ class TimmSpeciesClassifier(BaseSpeciesClassifier):
         self._torch = torch
         self.taxonomy = taxonomy
         self.input_size = input_size
+        self.max_batch_size = _clamp_batch_size(max_batch_size)
         if device == "auto":
             self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         else:
             self.device = torch.device(device)
+        self.use_amp = bool(half) and self.device.type == "cuda"
 
         self.class_names = list(taxonomy.fine_species_list)
         state_dict = None
@@ -72,33 +98,53 @@ class TimmSpeciesClassifier(BaseSpeciesClassifier):
         self.model.to(self.device)
         self.model.eval()
 
-    def predict_probs(
-        self, crop_bgr: np.ndarray, coarse_name: Optional[str] = None
-    ) -> Dict[str, float]:
+    def _preprocess_crop(self, crop_bgr: np.ndarray) -> np.ndarray:
         rgb = cv2.cvtColor(crop_bgr, cv2.COLOR_BGR2RGB)
         if rgb.shape[0] != self.input_size or rgb.shape[1] != self.input_size:
             rgb = cv2.resize(
                 rgb, (self.input_size, self.input_size), interpolation=cv2.INTER_LINEAR
             )
-
         arr = rgb.astype(np.float32) / 255.0
         mean = np.array([0.485, 0.456, 0.406], dtype=np.float32)
         std = np.array([0.229, 0.224, 0.225], dtype=np.float32)
-        arr = (arr - mean) / std
-        tensor = (
-            self._torch.from_numpy(arr.transpose(2, 0, 1))
-            .unsqueeze(0)
-            .to(self.device)
-        )
+        return ((arr - mean) / std).transpose(2, 0, 1)
 
-        with self._torch.no_grad():
-            logits = self.model(tensor).squeeze(0)
-            probs = self._torch.softmax(logits, dim=-1).cpu().numpy()
+    def predict_probs(
+        self, crop_bgr: np.ndarray, coarse_name: Optional[str] = None
+    ) -> Dict[str, float]:
+        return self.predict_probs_batch([crop_bgr], coarse_names=[coarse_name])[0]
 
-        return {
-            sp: float(probs[idx])
-            for idx, sp in enumerate(self.class_names)
-        }
+    def predict_probs_batch(
+        self,
+        crops_bgr: List[np.ndarray],
+        coarse_names: Optional[List[Optional[str]]] = None,
+    ) -> List[Dict[str, float]]:
+        """Run batched inference over crops, chunked by `max_batch_size`.
+
+        `coarse_names` is accepted for interface compatibility; temporal voting
+        applies the coarse-group restriction after probabilities are produced.
+        """
+        if not crops_bgr:
+            return []
+
+        results: List[Dict[str, float]] = []
+        for start in range(0, len(crops_bgr), self.max_batch_size):
+            chunk = crops_bgr[start : start + self.max_batch_size]
+            batch_np = np.stack([self._preprocess_crop(c) for c in chunk], axis=0)
+            tensor = self._torch.from_numpy(batch_np).to(self.device, non_blocking=True)
+            with self._torch.inference_mode():
+                if self.use_amp:
+                    with self._torch.amp.autocast("cuda", dtype=self._torch.float16):
+                        logits = self.model(tensor)
+                else:
+                    logits = self.model(tensor)
+                probs_batch = self._torch.softmax(logits.float(), dim=-1).cpu().numpy()
+
+            for probs in probs_batch:
+                results.append(
+                    {sp: float(probs[idx]) for idx, sp in enumerate(self.class_names)}
+                )
+        return results
 
 
 class MockSpeciesClassifier(BaseSpeciesClassifier):
@@ -156,6 +202,10 @@ class TemporalVotingAggregator:
         self.restrict_to_coarse = restrict_to_coarse
         self.interval_frames = max(1, interval_frames)
         self._tracks: Dict[int, _TrackVoteMemory] = {}
+
+    def reset(self) -> None:
+        """Clear per-track voting memory between independent videos."""
+        self._tracks.clear()
 
     def should_classify(self, track_id: Optional[int], frame_idx: int) -> bool:
         if track_id is None:
@@ -273,5 +323,7 @@ def build_classifier(
             weights=cfg.get("weights"),
             input_size=int(cfg.get("input_size", 128)),
             device=str(cfg.get("device", "auto")),
+            half=bool(cfg.get("half", False)),
+            max_batch_size=int(cfg.get("max_batch_size", MAX_CLASSIFIER_BATCH_SIZE)),
         )
     raise ValueError(f"Unsupported classifier backend: {backend}")

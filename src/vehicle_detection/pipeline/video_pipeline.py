@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 import json
 import math
 from pathlib import Path
+import re
 import time
 from typing import Any, Deque, Dict, List, Optional, Tuple
 
@@ -24,7 +25,7 @@ from vehicle_detection.classifier import (
 from vehicle_detection.detector import BaseOBBDetector, build_detector
 from vehicle_detection.taxonomy import Taxonomy
 from vehicle_detection.telemetry import TelemetryProvider, build_telemetry_provider
-from vehicle_detection.types import FrameResult, TrackedVehicle
+from vehicle_detection.types import FrameResult, OBBDetection, SpeciesDecision, TrackedVehicle
 
 
 @dataclass
@@ -108,6 +109,19 @@ class VideoPipeline:
 
         self._lifecycles: Dict[int, _TrackLifecycle] = {}
 
+    def reset_tracking_state(
+        self,
+        ema_alpha: Optional[float] = None,
+        min_votes: Optional[int] = None,
+    ) -> None:
+        """Reset per-video tracking/voting state and optionally update voting params."""
+        self._lifecycles.clear()
+        self.aggregator.reset()
+        if ema_alpha is not None:
+            self.aggregator.ema_alpha = float(ema_alpha)
+        if min_votes is not None:
+            self.aggregator.min_votes = int(min_votes)
+
     @classmethod
     def from_config_file(
         cls,
@@ -144,13 +158,15 @@ class VideoPipeline:
         telemetry = self.telemetry_provider.get_frame_telemetry(frame_idx)
         frame_h, frame_w = frame_bgr.shape[:2]
 
-        vehicles: List[TrackedVehicle] = []
-        for det in detections:
-            if (
-                self.classifier is not None
-                and det.track_id is not None
-                and self.aggregator.should_classify(det.track_id, frame_idx)
-            ):
+        # Stage 2: collect all crops due for classification this frame, then run
+        # one (internally chunked) forward pass instead of one call per detection.
+        pending: Dict[int, Tuple[OBBDetection, np.ndarray, float]] = {}
+        if self.classifier is not None:
+            for det in detections:
+                if det.track_id is None or not self.aggregator.should_classify(
+                    det.track_id, frame_idx
+                ):
+                    continue
                 crop_res = extract_rotated_obb_crop(
                     frame_bgr=frame_bgr,
                     det=det,
@@ -160,23 +176,34 @@ class VideoPipeline:
                     output_size=self.clf_input_size,
                 )
                 if crop_res.is_valid and crop_res.image_bgr is not None:
-                    probs = self.classifier.predict_probs(
-                        crop_res.image_bgr, coarse_name=det.coarse_name
-                    )
                     # Weight votes slightly higher for larger, sharper crops
                     size_weight = min(1.5, max(0.5, crop_res.short_side_px / 48.0))
-                    species = self.aggregator.update(
-                        track_id=det.track_id,
-                        coarse_name=det.coarse_name,
-                        probs=probs,
-                        frame_idx=frame_idx,
-                        quality_weight=size_weight,
-                    )
-                else:
-                    species = self.aggregator.get_decision(det.track_id, det.coarse_name)
-            else:
-                species = self.aggregator.get_decision(det.track_id, det.coarse_name)
+                    pending[int(det.track_id)] = (det, crop_res.image_bgr, size_weight)
 
+        species_by_track: Dict[int, SpeciesDecision] = {}
+        if pending and self.classifier is not None:
+            track_ids = list(pending.keys())
+            probs_batch = self.classifier.predict_probs_batch(
+                [pending[tid][1] for tid in track_ids],
+                coarse_names=[pending[tid][0].coarse_name for tid in track_ids],
+            )
+            for tid, probs in zip(track_ids, probs_batch):
+                det, _, size_weight = pending[tid]
+                species_by_track[tid] = self.aggregator.update(
+                    track_id=tid,
+                    coarse_name=det.coarse_name,
+                    probs=probs,
+                    frame_idx=frame_idx,
+                    quality_weight=size_weight,
+                )
+
+        vehicles: List[TrackedVehicle] = []
+        for det in detections:
+            species = (
+                species_by_track[det.track_id]
+                if det.track_id is not None and det.track_id in species_by_track
+                else self.aggregator.get_decision(det.track_id, det.coarse_name)
+            )
             geo = self.telemetry_provider.estimate_geo(
                 detection=det, telemetry=telemetry, frame_shape=(frame_h, frame_w)
             )
@@ -210,12 +237,13 @@ class VideoPipeline:
         width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
         height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
 
-        video_out_path = out_dir / f"{src.stem}_tracked.mp4" if self.save_video else None
+        safe_stem = _sanitize_output_stem(src.stem)
+        video_out_path = out_dir / f"{safe_stem}_tracked.mp4" if self.save_video else None
         jsonl_out_path = (
-            out_dir / f"{src.stem}_frame_detections.jsonl" if self.save_jsonl else None
+            out_dir / f"{safe_stem}_frame_detections.jsonl" if self.save_jsonl else None
         )
         csv_out_path = (
-            out_dir / f"{src.stem}_tracks_summary.csv" if self.save_csv else None
+            out_dir / f"{safe_stem}_tracks_summary.csv" if self.save_csv else None
         )
 
         writer = None
@@ -399,6 +427,18 @@ class VideoPipeline:
                         "max_det_conf": round(lc.max_det_conf, 4),
                     }
                 )
+
+
+def _sanitize_output_stem(stem: str, max_len: int = 48) -> str:
+    """Build a filesystem-safe stem for browser-uploaded video names.
+
+    Gradio uploads can carry long titles, brackets, and non-ASCII characters;
+    the raw stem is unsafe for output paths on Windows.
+    """
+    cleaned = re.sub(r"[^A-Za-z0-9._-]+", "_", stem).strip("._-")
+    if not cleaned:
+        cleaned = "video"
+    return cleaned[:max_len].rstrip("._-") or "video"
 
 
 def _deep_update(base: Dict[str, Any], updates: Dict[str, Any]) -> None:

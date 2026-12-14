@@ -22,6 +22,13 @@ Run a smoke test on any video without GPU weights (mock backend):
 python -m vehicle_detection.cli track --source path/to/video.mp4 --detector-backend mock --classifier-backend mock --output-dir runs/smoke
 ```
 
+### Local Web UI (RTX 3050 6GB friendly)
+```powershell
+pip install -e ".[ml,ui]"
+vehicle-ui --port 7860
+```
+Open `http://127.0.0.1:7860`, upload a clip, and run the 2-stage pipeline. Local weights are pre-filled from `VehicleDetection_Runs/` when present; the **HF Hub** accordion can download private weights using `HF_TOKEN`. Outputs are written under `runs/gradio_ui/` (tracked MP4 in H.264, CSV summary, and JSONL detections).
+
 ## Google Colab Workflow (T4 16GB / L4 24GB)
 1. Upload/clone this repository to Google Drive (`/content/drive/MyDrive/VehicleDetection`).
 2. Open **`notebooks/colab_workbench.ipynb`** (All-in-One notebook with collapsible sections and automatic GPU memory cleanup between stages):

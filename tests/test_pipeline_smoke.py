@@ -135,3 +135,74 @@ def test_pipeline_filters_short_noise_tracks_and_uses_majority_coarse(tmp_path: 
     assert len(rows) == 1
     assert rows[0]["track_id"] == "1"
     assert rows[0]["coarse_name"] == "civilian_heavy"
+
+
+def test_process_frame_batches_stage2_crops_for_same_frame():
+    from vehicle_detection.classifier.species_classifier import BaseSpeciesClassifier
+    from vehicle_detection.detector.obb_detector import BaseOBBDetector
+    from vehicle_detection.telemetry import NoOpTelemetryProvider
+    from vehicle_detection.taxonomy import Taxonomy
+    from vehicle_detection.types import OBBDetection
+
+    class _TwoTrackDetector(BaseOBBDetector):
+        def track_frame(self, frame_bgr: np.ndarray):
+            return [
+                OBBDetection(
+                    cx=100.0,
+                    cy=100.0,
+                    width=40.0,
+                    height=24.0,
+                    angle_rad=0.0,
+                    coarse_id=0,
+                    coarse_name="civilian_light",
+                    conf=0.9,
+                    track_id=1,
+                ),
+                OBBDetection(
+                    cx=200.0,
+                    cy=120.0,
+                    width=44.0,
+                    height=26.0,
+                    angle_rad=0.0,
+                    coarse_id=0,
+                    coarse_name="civilian_light",
+                    conf=0.9,
+                    track_id=2,
+                ),
+            ]
+
+    class _RecordingClassifier(BaseSpeciesClassifier):
+        def __init__(self) -> None:
+            self.batch_sizes = []
+
+        def predict_probs(self, crop_bgr, coarse_name=None):
+            raise AssertionError("per-crop predict_probs should not be called")
+
+        def predict_probs_batch(self, crops_bgr, coarse_names=None):
+            self.batch_sizes.append(len(crops_bgr))
+            return [{"sedan": 1.0} for _ in crops_bgr]
+
+    tax = Taxonomy.from_yaml(Path(__file__).resolve().parents[1] / "configs" / "taxonomy.yaml")
+    classifier = _RecordingClassifier()
+    pipeline = VideoPipeline(
+        config={
+            "classifier": {
+                "min_sharpness": 0.0,
+                "min_crop_px": 1,
+                "pad_ratio": 0.0,
+                "input_size": 32,
+            },
+            "voting": {"min_votes": 1},
+            "output": {},
+        },
+        taxonomy=tax,
+        detector=_TwoTrackDetector(),
+        classifier=classifier,
+        telemetry_provider=NoOpTelemetryProvider(),
+    )
+
+    result = pipeline.process_frame(np.zeros((240, 320, 3), dtype=np.uint8), 0)
+
+    assert classifier.batch_sizes == [2]
+    assert len(result.vehicles) == 2
+    assert all(v.species.fine_species == "sedan" for v in result.vehicles)
