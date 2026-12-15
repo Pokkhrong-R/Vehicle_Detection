@@ -884,3 +884,65 @@ def test_select_flat_yolo_subset_keeps_target_class_and_split(tmp_path: Path):
     assert _load_yolo_names(out) == {0: "Excavator", 1: "Building", 2: "Aircraft"}
 
 
+def test_extract_crops_from_manifest_preserves_train_val_test_zero_overlap(
+    tmp_path: Path,
+):
+    from vehicle_detection.data.extract_rotated_crops import extract_crops_from_manifest
+
+    proc_root = tmp_path / "processed_obb"
+    manifest_records = []
+    specs = [
+        ("train", "src_train_0", 5, "heavy_construction", "heavy_construction", 1001),
+        ("train", "src_train_1", 3, "armored_vehicle", "mbt_tank", 1002),
+        ("val", "src_val_0", 5, "heavy_construction", "heavy_construction", 1003),
+        ("val", "src_val_1", 3, "armored_vehicle", "mbt_tank", 1004),
+        ("test", "src_test_0", 3, "armored_vehicle", "mbt_tank", 1005),
+        ("test", "src_test_1", 4, "artillery_missile", "mlrs_sam", 1006),
+    ]
+    for split, stem, cid, cname, fine, seed in specs:
+        img_rel = f"images/{split}/{stem}.jpg"
+        _make_textured_image(proc_root / img_rel, seed=seed)
+        manifest_records.append(
+            {
+                "split": split,
+                "image_rel": img_rel,
+                "coarse_id": cid,
+                "coarse_name": cname,
+                "fine_species": fine,
+                "coords_norm": [0.3, 0.3, 0.7, 0.3, 0.7, 0.7, 0.3, 0.7],
+            }
+        )
+
+    manifest_path = proc_root / "fine_labels_manifest.jsonl"
+    manifest_path.write_text(
+        "\n".join(json.dumps(rec) for rec in manifest_records) + "\n",
+        encoding="utf-8",
+    )
+
+    crops_dir = tmp_path / "classifier_crops"
+    saved, rejected = extract_crops_from_manifest(
+        processed_root=proc_root,
+        manifest_path=manifest_path,
+        output_dir=crops_dir,
+        output_size=128,
+        min_crop_px=16,
+        min_sharpness=0.0,
+    )
+
+    assert saved == 6
+    assert rejected == 0
+
+    stems_by_split: dict[str, set[str]] = {}
+    for split in ("train", "val", "test"):
+        split_dir = crops_dir / split
+        assert split_dir.exists()
+        crop_files = list(split_dir.rglob("*.jpg"))
+        assert len(crop_files) == 2
+        stems_by_split[split] = {p.stem.rsplit("_", 1)[0] for p in crop_files}
+
+    assert stems_by_split["train"].isdisjoint(stems_by_split["val"])
+    assert stems_by_split["train"].isdisjoint(stems_by_split["test"])
+    assert stems_by_split["val"].isdisjoint(stems_by_split["test"])
+
+
+
