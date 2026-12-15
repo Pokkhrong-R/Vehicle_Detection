@@ -29,14 +29,14 @@ from vehicle_detection.pipeline import VideoPipeline
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_CONFIG_PATH = REPO_ROOT / "configs" / "pipeline.yaml"
 DEFAULT_DETECTOR_WEIGHTS = (
-    REPO_ROOT / "VehicleDetection_Runs" / "obb" / "coarse_6cls_v2_mil" / "weights" / "best.pt"
+    REPO_ROOT / "VehicleDetection_Runs" / "obb" / "coarse_6cls_v3" / "weights" / "best.pt"
 )
 DEFAULT_CLASSIFIER_WEIGHTS = (
-    REPO_ROOT / "VehicleDetection_Runs" / "classifier" / "species_convnext_tiny.pt"
+    REPO_ROOT / "VehicleDetection_Runs" / "classifier" / "species_convnext_tiny_v3.pt"
 )
-DEFAULT_HF_REPO = "Pokzy/vehicle-detection-phase2-weights"
-DEFAULT_HF_DETECTOR_FILE = "obb/coarse_6cls_v2_mil/best.pt"
-DEFAULT_HF_CLASSIFIER_FILE = "classifier/species_convnext_tiny.pt"
+DEFAULT_HF_REPO = "Pokzy/vehicle-detection-phase3-weights"
+DEFAULT_HF_DETECTOR_FILE = "obb/coarse_6cls_v3/best.pt"
+DEFAULT_HF_CLASSIFIER_FILE = "classifier/species_convnext_tiny_v3.pt"
 DEFAULT_OUTPUT_ROOT = REPO_ROOT / "runs" / "gradio_ui"
 
 

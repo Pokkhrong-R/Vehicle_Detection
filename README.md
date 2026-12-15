@@ -22,12 +22,51 @@ Run a smoke test on any video without GPU weights (mock backend):
 python -m vehicle_detection.cli track --source path/to/video.mp4 --detector-backend mock --classifier-backend mock --output-dir runs/smoke
 ```
 
+## Inference-Only (No Training) — Phase 3 Weights
+Phase 3 weights and `val`/`test` evaluation artifacts (confusion matrices + training curves) are published in the **private** Hugging Face repo [`Pokzy/vehicle-detection-phase3-weights`](https://huggingface.co/Pokzy/vehicle-detection-phase3-weights). You need an HF token with access to that private repo — authenticate once with `hf auth login` or set `HF_TOKEN` in the environment.
+
+| Stage | File in the private repo |
+| :--- | :--- |
+| Stage 1 YOLO11-OBB | `obb/coarse_6cls_v3/best.pt` |
+| Stage 2 ConvNeXt-Tiny | `classifier/species_convnext_tiny_v3.pt` |
+| Evaluation artifacts | `obb/coarse_6cls_v3/{eval_val,eval_test}/`, `classifier/eval_{val,test}/` |
+
+### CLI (download weights, then run `vehicle-track`)
+```powershell
+pip install -e ".[ml]"
+hf auth login   # once; or: $env:HF_TOKEN = "hf_..."
+
+$det = python -c "from huggingface_hub import hf_hub_download; print(hf_hub_download('Pokzy/vehicle-detection-phase3-weights', 'obb/coarse_6cls_v3/best.pt'))"
+$clf = python -c "from huggingface_hub import hf_hub_download; print(hf_hub_download('Pokzy/vehicle-detection-phase3-weights', 'classifier/species_convnext_tiny_v3.pt'))"
+
+vehicle-track track --source path/to/video.mp4 --config configs/pipeline.yaml `
+  --weights $det --classifier-backend timm --classifier-weights $clf `
+  --output-dir runs/inference
+```
+
+`configs/pipeline.yaml` is used as-is (`detector.conf=0.35`, `detector.imgsz=1024`, `classifier.interval_frames=5`, `voting.restrict_to_coarse=true`, `output.min_track_frames=3`). Outputs are the tracked MP4 plus `*_tracks_summary.csv` and `*_frame_detections.jsonl`.
+
+### Colab (inference-only)
+```python
+# Run from the repository root; HF_TOKEN must be set as a Colab secret / env var.
+!pip -q install -e ".[ml]"
+
+from huggingface_hub import hf_hub_download
+
+DET = hf_hub_download("Pokzy/vehicle-detection-phase3-weights", "obb/coarse_6cls_v3/best.pt")
+CLF = hf_hub_download("Pokzy/vehicle-detection-phase3-weights", "classifier/species_convnext_tiny_v3.pt")
+
+!vehicle-track track --source /content/video.mp4 --config configs/pipeline.yaml \
+  --weights {DET} --classifier-backend timm --classifier-weights {CLF} \
+  --output-dir /content/inference_out
+```
+
 ### Local Web UI (RTX 3050 6GB friendly)
 ```powershell
 pip install -e ".[ml,ui]"
 vehicle-ui --port 7860
 ```
-Open `http://127.0.0.1:7860`, upload a clip, and run the 2-stage pipeline. Local weights are pre-filled from `VehicleDetection_Runs/` when present; the **HF Hub** accordion can download private weights using `HF_TOKEN`. Outputs are written under `runs/gradio_ui/` (tracked MP4 in H.264, CSV summary, and JSONL detections).
+Open `http://127.0.0.1:7860`, upload a clip, and run the 2-stage pipeline. Local weights are pre-filled with the Phase 3 checkpoints (`coarse_6cls_v3/weights/best.pt` + `species_convnext_tiny_v3.pt`) when present; the **Download Weights from Private HF Hub** accordion defaults to `Pokzy/vehicle-detection-phase3-weights` and can download the weights using `HF_TOKEN`. Outputs are written under `runs/gradio_ui/` (tracked MP4 in H.264, CSV summary, and JSONL detections).
 
 ## Google Colab Workflow (T4 16GB / L4 24GB)
 1. Upload/clone this repository to Google Drive (`/content/drive/MyDrive/VehicleDetection`).

@@ -43,8 +43,8 @@
 ### 🔹 Week 3 (14 – 18 ธ.ค.): Phase 2 Full 6-Class OBB Training & Species Classifier
 | วันที่ | วัน | ประเภท | แผนงานประจำวัน | ผลลัพธ์ที่คาดหวัง (Deliverables) | สถานะ |
 | :--- | :---: | :---: | :--- | :--- | :---: |
-| **14 ธ.ค.** | จ. | Core | ตรวจ Class Balance 6 คลาส & Augmentation + เทรน **Phase 2 YOLO11-OBB** (`yolo11s-obb` / `yolo11m-obb`, 60–100 Epochs, `patience=20`) | `best.pt` (6 คลาสครบ) + Training Curves (`results.png`) | 📋 |
-| **15 ธ.ค.** | อ. | Core | ประเมินผล Phase 2 OBB (mAP50 รายคลาส, Confusion Matrix รถทหาร vs `heavy_construction`) + Error Analysis | กราฟ Confusion Matrix 6 คลาส + บันทึกจุดที่ต้องปรับปรุง | 📋 |
+| **14 ธ.ค.** | จ. | Core | Local Gradio UI (`vehicle-ui`), Stage-2 Batching, GPU/UI E2E Verification และเตรียมโค้ด/เทสต์ **Phase 3 Ticket 01** (v2 Test Lock 470 + `KIIT-MiTA` & `xView` Construction) | `gradio_app.py`, `select_yolo_subset.py`, Test Lock, 38/38 Tests | ✅ |
+| **15 ธ.ค.** | อ. | Core | ปิด **Phase 3 Tickets 01–05**: Dataset v3 + Stage 1/2 v3 (`Macro-F1=0.8394`, `heavy_construction` Val Recall `94%`), real-video eval, Private HF release (repo v3 + README Inference-Only + final report) | `processed_obb_v3.tar`, `coarse_6cls_v3/best.pt`, `species_convnext_tiny_v3.pt`, CM `val`/`test`, HF repo `Pokzy/vehicle-detection-phase3-weights`, [Phase 3 final report](../reports/2026-12-15-phase3-final-report.md), 39 passed / 1 skipped | ✅ |
 | **16 ธ.ค.** | พ. | Core | รัน `extract_rotated_crops.py` สกัด Upright Crops (128×128) จาก Dataset 6 คลาส + ผนวก Kaggle Military ImageFolder (เฉพาะมุมที่ใช้ได้) | โฟลเดอร์ `/content/data/classifier_crops/{train,val}` ครบ 16 สายพันธุ์ (หรือตามคลาสที่มี) | 📋 |
 | **17 ธ.ค.** | พฤ. | Core | เทรน **Fine-Grained Species Classifier** (`ConvNeXt-Tiny` ใน Cell 4.1) + ตรวจสอบ Val Acc & Checkpoint `classes` | `species_convnext_tiny.pt` เซฟลง Drive พร้อมใช้งานจริง | 📋 |
 | **18 ธ.ค.** | ศ. | 🛡️ Buffer | เก็บตกงานเทรน/คลีนข้อมูลที่เลื่อนจากงานแทรก *(Stretch: เทรน `efficientnet_b0` เทียบความเร็ว/ความแม่นยำ)* | โมเดลทั้ง 2 ด่านพร้อมเข้าสู่ขั้นทดสอบวิดีโอจริง | 📋 |
@@ -73,6 +73,108 @@
 ---
 
 ## 3. บันทึกความคืบหน้ารายวัน (Daily Log Entries)
+
+### 📅 2026-12-15 (วันอังคาร, ภาคค่ำ — ต่อ) — Phase 3 Ticket 05: README Inference-Only, Private HF Release & Phase 3 Final Report
+
+* **สถานะ:** ✅ เสร็จสิ้น — ปิด Phase 3 ครบ Tickets 01–05
+* **งานที่ทำสำเร็จ (Done):**
+  * สร้าง **Private HF Model Repo ใหม่** `Pokzy/vehicle-detection-phase3-weights` และอัปโหลด Stage 1 `obb/coarse_6cls_v3/best.pt` (42.3 MB) + `results.csv`/`results.png`/`args.yaml` + `eval_val/`/`eval_test/`, Stage 2 `classifier/species_convnext_tiny_v3.pt` (111.4 MB) + `eval_val`/`eval_test` CM, พร้อม Model Card
+  * เพิ่มหัวข้อ **Inference-Only (No Training)** ใน [README.md](../../README.md): ตารางไฟล์ใน repo, ตัวอย่าง PowerShell และ Colab (`hf_hub_download` → `vehicle-track`) โดยไม่ต้องเทรน
+  * อัปเดต default ของ Gradio UI (`gradio_app.py`) ให้ใช้ local weights v3, HF repo `Pokzy/vehicle-detection-phase3-weights`, ไฟล์ `obb/coarse_6cls_v3/best.pt` และ `classifier/species_convnext_tiny_v3.pt`
+  * เขียนรายงานสรุป Phase 3 ใหม่ ([2026-12-15-phase3-final-report.md](../reports/2026-12-15-phase3-final-report.md)) และอัปเดตเอกสาร/ ticket (handoff local-only)
+* **ผลลัพธ์ / ตัวชี้วัด (Metrics & Artifacts):**
+  * **HF Model Repo:** `Pokzy/vehicle-detection-phase3-weights` (private, 33 ไฟล์รวม `.gitattributes` ≈ 163.9 MB; HF commit `6929375`) — SHA-256 ของ weights v3 ทั้งสองไฟล์ตรงกับไฟล์ในเครื่อง
+  * **Unit tests:** `python -m pytest -q -ra` → **39 passed, 1 skipped** (skip = directory symlink บน Windows)
+  * **Optional Stretch (ONNX FP16 + FPS/VRAM benchmark):** ไม่ได้ทำในรอบนี้
+  * **Git:** commit & push ขึ้น `origin/main` (ไม่ stage `docs/handoff/`, `docs/notes/`)
+* **ข้อสังเกต / ประเด็นที่พบ (Notes):**
+  * Release แยก repo ต่อ Phase ทำให้ weights v3 ไม่ปนกับ v2 (repo เดิม `Pokzy/vehicle-detection-phase2-weights` ยังคงอยู่)
+  * ข้อจำกัดคุณภาพของ v3 (Set B `heavy_construction` 0/9) ยังคงอยู่และบันทึก follow-up tuning ไว้ใน Ticket 04 §6.1
+* **แผนสำหรับขั้นถัดไป (Next Steps):**
+  * เปิด ticket ใหม่สำหรับ retrain Stage 1/2 ด้วย in-domain aerial video crops (รถก่อสร้างหนัก + dense formation) และ hard negatives
+  * วางแผน ONNX FP16 export + benchmark และสร้าง test set ของโดเมนใหม่สำหรับ `heavy_construction`
+* **รายงานฉบับเต็ม:** [2026-12-15-phase3-final-report.md](../reports/2026-12-15-phase3-final-report.md)
+
+---
+
+### 📅 2026-12-15 (วันอังคาร, ภาคค่ำ) — Phase 3 Ticket 04: Real-World Video Evaluation (v3)
+
+* **สถานะ:** ✅ ประเมินเสร็จสิ้น — ⚠️ **Set B quality gate ไม่ผ่าน** (`heavy_construction` = 0/9, ทั้งหมดถูกทำนายเป็น `military_utility/military_truck`; armored FP = 0/9)
+* **งานที่ทำสำเร็จ (Done):**
+  * รัน Real 2-Stage Tracking ด้วย weights v3 (`coarse_6cls_v3/weights/best.pt` + `species_convnext_tiny_v3.pt`) บน RTX 3050 6GB ผ่าน CLI (`vehicle_detection.cli track`; pipeline เดียวกับ Gradio UI) และบันทึก outputs ลง `VehicleDetection_Runs/track_out/t04/`
+  * Set A (aerial `parade.mp4` 469 เฟรม + ground-level Iran parade 1,200 เฟรม stress), Set B (`3741-174188012.mp4` 602 เฟรม), Regression Mixkit highway (`339` เฟรม)
+  * สร้าง analysis scripts (`analyze_tracks.py`, `make_track_crops.py`, `run_conf_experiment.py`) และ manual crop audit ของทุกชุด; ทดลอง tuning `detector.conf=0.20` และ probe `restrict_to_coarse=false` โดยไม่แก้ `configs/pipeline.yaml`
+* **ผลลัพธ์ / ตัวชี้วัด (Metrics & Artifacts):**
+  * **Set A aerial parade:** 10 tracks (6 filtered <3 frames), lock 2/10 (20%), frame coverage 52.67%; coarse final = `military_utility` 5 + `civilian_light` 4 + `civilian_heavy` 1 (ไม่มี armor/artillery/construction); locked 2 tracks เป็น `sedan` แต่ manual audit ผิดทั้งคู่ (truck / fighter jet); 1 heuristic ID-switch candidate (ID 7→12)
+  * **Set A Iran ground-level stress (1,200 frames):** 41 tracks, lock 35/41 (85.4%), coverage 55.17%; coarse `civilian_light` 23 + `military_utility` 10 + `artillery_missile` 8; manual audit พบ FP บนอาคาร/เศษปูน/กลุ่มคน และ tank/APC ถูกเรียกว่า `military_truck`
+  * **Set B construction (`3741-174188012.mp4`):** 9 tracks, lock 9/9; **`military_utility` 9/9 (`military_truck`)**, `heavy_construction` 0/9, `armored_vehicle` 0/9 → armored FP **0%** แต่ heavy construction recognition **0%**; manual audit = 8/9 รถก่อสร้างหนัก + 1 van ถนน; classifier probe ไม่ restrict = `mbt_tank` 5 / `mlrs_sam` 4
+  * **Regression Mixkit:** 36 tracks (45 raw, 9 filtered), lock 34/36 (94.4%); `civilian_light` 34 + `civilian_heavy` 2; 0 military/construction positives; CSV tracks <3 = 0 → PASS
+  * **Tuning:** `detector.conf 0.20` เพิ่ม parade coverage 52.67%→84.22% (12 tracks) แต่ labels ยังผิด; Set B ไม่เปลี่ยน (9/9 military_utility); Mixkit ยัง 0 military FP → ไม่ adopt, คง config เดิม
+  * **Unit tests:** `39 passed, 1 skipped` (`python -m pytest -q -ra`; skip = directory symlink บน Windows)
+* **ข้อสังเกต / ประเด็นที่พบ (Notes):**
+  * `restrict_to_coarse=true` + classifier 8 active classes ทำให้ fine label หลายกลุ่มถูกกำหนดจาก coarse โดยตรง (species_conf=1.0, lock หลัง 2 votes) → lock rate ไม่ใช่หลักฐานของ accuracy จริง
+  * สาเหตุหลักของ Set A/B คือ domain gap/recall: detector ไม่รู้จักรถก่อสร้างขนาดใหญ่และพลาดขบวนรถทหาร aerial จำนวนมาก; ไม่ใช่ค่า threshold ที่ tune แล้วแก้ได้
+  * **Follow-up tuning (บันทึกไว้ใน Ticket 04 + รายงานแล้ว):** ต้อง retrain Stage 1 (`heavy_construction` ↔ `military_utility` + dense formation) และ Stage 2 classifier ด้วย crop in-domain; config ที่ต้อง retest หลัง retrain = `detector.conf` (0.20–0.35), `detector.imgsz` (1024→1280/SAHI), `detector.iou`, `classifier.interval_frames`, `classifier.min_sharpness`, `voting.min_votes`, `voting.ema_alpha`, `voting.confidence_threshold`; **คง** `voting.restrict_to_coarse: true` และ `output.min_track_frames: 3`
+* **แผนสำหรับขั้นถัดไป (Next Steps):**
+  * เปิด ticket ใหม่: retrain Stage 1/2 ด้วย crop วิดีโอ aerial รถก่อสร้างจริง + hard negatives (เครื่องบินรบ/formation); คง `restrict_to_coarse: true` จนกว่าโมเดลจะดีขึ้น
+  * **Ticket 05:** อัปโหลด weights v3 + eval artifacts ขึ้น Private HF Hub, อัปเดต README (Inference-Only) และสรุปรายงาน Phase 3
+* **รายงานฉบับเต็ม:** [2026-12-15-phase3-ticket04-video-eval.md](../reports/2026-12-15-phase3-ticket04-video-eval.md)
+
+---
+
+### 📅 2026-12-15 (วันอังคาร) — ปิด Phase 3 Tickets 01–03: Dataset v3 (`470` Locked Test), Stage 1 `coarse_6cls_v3` & Stage 2 `ConvNeXt-Tiny` v3
+* **สถานะ:** ✅ เสร็จสิ้น (ปิด Ticket `01`, `02`, `03` ครบทุกขั้นตอน — Ticket `04` ดำเนินการต่อในช่วงค่ำ ดูบันทึกด้านบน; Ticket `05` ยังรอ)
+* **งานที่ทำสำเร็จ (Done):**
+  * **Git & Notebook Hardening:** ตรวจ quality ของ [colab_workbench.ipynb](../../notebooks/colab_workbench.ipynb), แก้ Cell `2.1b` rerun edge case + Cell `2.4` fail-fast gate (`824908c`), เพิ่ม unit test ยืนยัน zero image-stem overlap ข้าม `train/val/test` ใน [test_data_pipeline.py](../../tests/test_data_pipeline.py), และอัปเกรด Cell `1.1`, `2.1` (Fast-Pull v3), `3.1`–`3.2` (v2 vs v3 delta), `4.1` (imbalance upgrade + `val`/`test` CM PNGs) (`2ba0a76`, push ขึ้น `origin/main` ครบ)
+  * **Ticket 01 (Dataset v3 บน Colab L4):** รัน Cell `2.1`–`2.5` ครบวงจร — ล็อก v2 test split ครบ **470 / 470**, รัน SAM2.1 (`sam2.1_l`) แปลง `KIIT-MiTA` + `xView construction`, ตรวจ Visual QC และอัปโหลด `processed_obb_v3.tar` ขึ้น Private HF Dataset (`Pokzy/vehicle-detection-obb-processed`)
+  * **Ticket 02 (Stage 1 OBB `coarse_6cls_v3` บน Colab L4):** เทรน `yolo11m-obb` (`imgsz=1024`, `batch=16`, `50/50 epochs`, `close_mosaic=10`, `5.92 ชม.`) และรัน Cell `3.2` ประเมินทั้ง `val` และ locked `test` พร้อมซิงก์ผลลง `VehicleDetection_Runs/obb/coarse_6cls_v3*`
+  * **Ticket 03 (Stage 2 `ConvNeXt-Tiny` v3 บน Colab L4):** เทรน 25 epochs ด้วย `SAMPLER_POWER=0.75` + class-weighted `CrossEntropyLoss` (`LOSS_WEIGHT_POWER=0.25`, `label_smoothing=0.05`) + `RandomAffine`, ประเมิน Best Macro-F1 checkpoint บนทั้ง `val` และ held-out `test` และเซฟ `species_convnext_tiny_v3.pt` + `classifier_eval_{val,test}_cm.png` ลง `VehicleDetection_Runs/classifier/`
+  * **Docs:** อัปเดต [how-it-works-simple.md](../notes/how-it-works-simple.md) (local-only) ให้ครอบคลุมแหล่งข้อมูลและฟีเจอร์ล่าสุด
+* **ผลลัพธ์ / ตัวชี้วัด (Metrics & Artifacts):**
+  * **Dataset v3 (`split_metadata.json`):** `locked_test_matched = 470 / 470`, `missing = 0`, `locked_copies_deduped = 50`, `test_v3_new = 0`
+    * **Stage 1 OBB Growth (v2 → v3):** `artillery_missile` `553 → 1,764` (**+219%**), `heavy_construction` `519 → 1,245` (**+140%**), `military_utility` `908 → 1,684` (**+85%**), `armored_vehicle` `4,998 → 5,629` (**+13%**)
+    * **Stage 2 Crops Growth:** `heavy_construction` train `20 → 666` (**33.3×**), val `11 → 81`; `mlrs_sam` `209 → 998`; `sph_artillery` `108 → 269`
+  * **Stage 1 OBB (`coarse_6cls_v3`, Best Ep 49 / 50):**
+    * **Validation:** `P = 0.6932` | `R = 0.6232` *(+0.0470)* | **`mAP50 = 0.6598`** *(+0.0090)* | **`mAP50-95 = 0.3469`** (`heavy_construction` Val mAP50 พุ่ง `0.269 → 0.462`, Recall `65%`)
+    * **Locked Test (470 ภาพ — เทียบ `v2_mil` ตรงๆ):** Overall `mAP50 = 0.608` (vs `0.615`) | **`artillery_missile = 0.325`** *(จาก `0.273`, **+0.052 / +19%**)* | `armored_vehicle = 0.892` *(+0.002)* | `civilian_light = 0.907` | `civilian_heavy = 0.654` *(+0.001)* | `military_utility = 0.688` | `heavy_construction = 0.184` *(จาก `0.257`, domain shift ระหว่าง xView กับ VEDAI/FAIR1M; `0%` false military confusion)*
+  * **Stage 2 Species (`species_convnext_tiny_v3.pt`, 25 Ep, 8 Active Classes):**
+    * **Overall:** **`Best Val Macro-F1 = 0.8394`** *(จาก `0.7252`, **+0.1142 / +15.7%**)* | **`Balanced Acc = 83.10%`** *(จาก `71.48%`, **+11.62%**)* | **`Val Acc = 94.40%`**
+    * **Val Recall (CM):** **`heavy_construction = 94%`** *(ฟื้นจาก `0%` ใน v2, หลุดไป `mbt_tank` แค่ `1%`)*, `sedan = 97%`, `mbt_tank = 92%`, `truck_cargo = 89%`, `military_truck = 83%`, `mlrs_sam = 80%`, `mrap = 76%`, `sph_artillery = 54%`
+    * **Held-out Test Recall (CM):** `mbt_tank = 95%` (124), `sedan = 94%` (1,294), `truck_cargo = 87%` (187), `military_truck = 84%` (38), `mlrs_sam = 67%` (6), `mrap = 62%` (8), `sph_artillery = 33%` (9), `heavy_construction = N/A` (0 support ใน v2 test)
+  * **Unit Tests:** ผ่าน **39 passed, 1 skipped** (`python -m pytest -q -ra`)
+* **ข้อสังเกต / ประเด็นที่พบ (Notes):**
+  * Stage 1 `heavy_construction` เก่งขึ้นมากบน `val` (`0.269 → 0.462`) แต่ลดลงบน locked v2 `test` (`0.257 → 0.184`) เพราะ xView (0.3m GSD satellite) มี domain ต่างจาก VEDAI/FAIR1M ใน v2 test
+  * Stage 2 คู่สับสนหลักที่เหลือคือ `sph_artillery → mbt_tank` (`28%` บน val / `56%` บน test) เนื่องจากลักษณะป้อมปืน+ตีนตะขาบจากมุมสูงคล้ายกันมาก
+  * ไม่จำเป็นต้องรัน Cell 5 บน Colab แล้ว สามารถทดสอบวิดีโอจริงด้วย `vehicle-ui` บน RTX 3050 ของเครื่องตัวเองได้เลย
+* **แผนสำหรับขั้นถัดไป (Next Steps):**
+  * **Ticket 04:** ✅ เสร็จสิ้นแล้วในช่วงค่ำ (ดูบันทึก Ticket 04 ด้านบน)
+  * **Ticket 05:** อัปโหลด Weights v3 + Eval Artifacts ขึ้น Private HF Hub, อัปเดต `README.md` และสรุปรายงาน Phase 3
+
+---
+
+### 📅 2026-12-14 (วันจันทร์) — Phase 3 Ticket 01: ล็อก v2 Test Split (470) + เติม Rare-Class Sources
+* **สถานะ:** 🔄 Code/config/tests พร้อม — รอรันจริงบน Colab (GPU + credentials) และยังไม่ push
+* **ผู้จัดทำ (Agent):** DeepSeek V4.1 Flash Free (OpenCode; model ID: `deepseek-v4.1-flash-free`)
+* **งานที่ทำสำเร็จ (Done):**
+  * เพิ่ม `--write-test-lock-manifest` / `--lock-test-manifest` ใน [assemble_obb_dataset.py](../../src/vehicle_detection/data/assemble_obb_dataset.py): pHash JSONL (hex 16), จับคู่ Hamming ≤ 4, closest-match-wins, กัน near-duplicate ของ locked test ออกจาก train/val, เขียน `split_metadata.json` + copy lock ลง archive, fail-fast ถ้า match ได้ 0
+  * เพิ่ม [select_yolo_subset.py](../../src/vehicle_detection/data/select_yolo_subset.py) เลือกเฉพาะ tile ที่มีคลาสก่อสร้างจาก xView ก่อนส่ง SAM + กัน output symlink ชี้ไป cache
+  * เพิ่ม [pull_datasets.py](../../src/vehicle_detection/data/pull_datasets.py) fallback ดาวน์โหลด Kaggle zip ผ่าน HTTP API เมื่อ `kagglehub` ใช้ไม่ได้ (public dataset ไม่ต้อง auth)
+  * รองรับ Kaggle layout ซ้อน (`KIIT-MiTA/`) + metadata `*.yml` ใน [convert_hbb2obb.py](../../src/vehicle_detection/data/convert_hbb2obb.py) / [inspect_datasets.py](../../src/vehicle_detection/data/inspect_datasets.py)
+  * เพิ่ม sources `kiit_mita` (artillery/missile/radar/MLRS) + `xview_construction` (excavator/bulldozer/crane/dump truck ฯลฯ) และ taxonomy mappings ใน [datasets.yaml](../../configs/datasets.yaml) / [taxonomy.yaml](../../configs/taxonomy.yaml)
+  * อัปเดต [colab_workbench.ipynb](../../notebooks/colab_workbench.ipynb): Cell `2.1` (v2 snapshot + raw pull), Cell `2.1b` ใหม่ (lock 470 + xView subset cap ผ่าน `@param`), Cell `2.4` (assemble ด้วย lock + hard gate + QC + crops), Cell `2.5` (upload `processed_obb_v3.tar`)
+* **ผลลัพธ์ / ตัวชี้วัด (Metrics & Artifacts):**
+  * **Unit tests:** ผ่าน **38 passed / 1 skipped** (`python -m pytest -q`, 6.64s); test ใหม่ 12 ตัวครอบคลุม lock, CLI, nested Kaggle, subset, fallback, mapping
+  * **Real CLI smoke:** lock 2 ภาพจาก synthetic v2 → assemble 6 ภาพ ได้ `train 3 / val 1 / test 2`, `locked matched 2/2`, `missing=0`, `test_v2_locked=2`, `test_v3_new=0`
+  * **แหล่งข้อมูลใหม่:** KIIT-MiTA 1,700 ภาพ 7 คลาส (CC BY-NC 4.0), xView 60 คลาส 0.3m GSD (CC BY-NC 4.0) — map เฉพาะคลาสพื้นดิน 12 คลาสเป็น `heavy_construction`
+  * **Commit:** `072bff2` (9 ไฟล์, +1177/−58) + `8ca57ea` (notebook gate) — ยังไม่ push; เอกสารส่วนนี้เก็บ local ไม่ commit
+* **ปัญหา / ข้อมูลที่ยังขาด (Gaps):**
+  * ยังไม่ได้รัน assemble จริงบน Colab จึงยังวัด class counts/crops ไม่ได้
+  * ยังไม่ push commits `9fe4b0c`, `458b7fd`, `072bff2` — Colab clone จาก GitHub จะยังไม่เห็นโค้ดใหม่จนกว่าจะ push
+  * xView object ก่อสร้างเล็กมากที่ 0.3m GSD; `min_side_px=20` อาจ drop บางกล่อง ต้องดูผล convert จริงก่อนปรับ cap
+* **แผนถัดไป:** push (เมื่อผู้ใช้สั่ง) → รัน Cell `1.1` → `2.1` → `2.1b` → `2.2` → `2.3` → `2.4` → `2.5` บน Colab แล้วตรวจ `split_metadata.json`, class counts, crops และ Visual QC
+* **รายละเอียดเพิ่มเติม:** [2026-12-14-phase3-ticket01-data-pipeline.md](../reports/2026-12-14-phase3-ticket01-data-pipeline.md)
+
+---
 
 ### 📅 2026-12-14 (วันจันทร์) — Local Gradio UI, Stage-2 Batching & Real GPU/UI Verification
 * **สถานะ:** ✅ เสร็จสิ้น (ปิดข้อ 1 ก่อนเริ่ม Phase 3 Data)
