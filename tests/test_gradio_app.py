@@ -5,10 +5,18 @@ import numpy as np
 import pytest
 
 from vehicle_detection.app.gradio_app import (
+    DEFAULT_CLASSIFIER_WEIGHTS,
+    DEFAULT_DETECTOR_WEIGHTS,
+    DEFAULT_HF_CLASSIFIER_FILE,
+    DEFAULT_HF_DETECTOR_FILE,
+    EXPERIMENTAL_HF_DETECTOR_FILE,
+    PRESET_HYBRID_DEFAULT,
+    PRESET_V3_EXPERIMENTAL,
     PipelineManager,
     build_pipeline_overrides,
     download_weights_from_hf,
     resolve_ffmpeg_executable,
+    resolve_stage1_preset,
     run_inference_job,
     summarize_tracks_csv,
 )
@@ -147,3 +155,20 @@ def test_download_weights_from_hf_preserves_existing_paths_when_nothing_requeste
     assert det_path == "local_det.pt"
     assert clf_path == "local_clf.pt"
     assert "ไม่ได้ระบุชื่อไฟล์" in status
+
+
+def test_hybrid_default_constants_and_stage1_presets():
+    assert DEFAULT_DETECTOR_WEIGHTS.as_posix().endswith(
+        "obb/coarse_6cls_v2_mil/weights/best.pt"
+    )
+    assert DEFAULT_CLASSIFIER_WEIGHTS.as_posix().endswith(
+        "classifier/species_convnext_tiny_v3.pt"
+    )
+    assert DEFAULT_HF_DETECTOR_FILE == "obb/coarse_6cls_v2_mil/best.pt"
+    assert DEFAULT_HF_CLASSIFIER_FILE == "classifier/species_convnext_tiny_v3.pt"
+
+    _, hf_default = resolve_stage1_preset(PRESET_HYBRID_DEFAULT)
+    _, hf_exp = resolve_stage1_preset(PRESET_V3_EXPERIMENTAL)
+    assert hf_default == DEFAULT_HF_DETECTOR_FILE
+    assert hf_exp == EXPERIMENTAL_HF_DETECTOR_FILE
+    assert hf_exp == "obb/coarse_6cls_v3/best.pt"

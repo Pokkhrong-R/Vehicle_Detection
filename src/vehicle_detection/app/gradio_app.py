@@ -29,15 +29,35 @@ from vehicle_detection.pipeline import VideoPipeline
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_CONFIG_PATH = REPO_ROOT / "configs" / "pipeline.yaml"
 DEFAULT_DETECTOR_WEIGHTS = (
+    REPO_ROOT / "VehicleDetection_Runs" / "obb" / "coarse_6cls_v2_mil" / "weights" / "best.pt"
+)
+EXPERIMENTAL_DETECTOR_WEIGHTS = (
     REPO_ROOT / "VehicleDetection_Runs" / "obb" / "coarse_6cls_v3" / "weights" / "best.pt"
 )
 DEFAULT_CLASSIFIER_WEIGHTS = (
     REPO_ROOT / "VehicleDetection_Runs" / "classifier" / "species_convnext_tiny_v3.pt"
 )
 DEFAULT_HF_REPO = "Pokzy/vehicle-detection-phase3-weights"
-DEFAULT_HF_DETECTOR_FILE = "obb/coarse_6cls_v3/best.pt"
+DEFAULT_HF_DETECTOR_FILE = "obb/coarse_6cls_v2_mil/best.pt"
+EXPERIMENTAL_HF_DETECTOR_FILE = "obb/coarse_6cls_v3/best.pt"
 DEFAULT_HF_CLASSIFIER_FILE = "classifier/species_convnext_tiny_v3.pt"
 DEFAULT_OUTPUT_ROOT = REPO_ROOT / "runs" / "gradio_ui"
+
+PRESET_HYBRID_DEFAULT = "Hybrid Default (Stage 1 v2 + Stage 2 v3)"
+PRESET_V3_EXPERIMENTAL = "High-Sensitivity / Experimental (Stage 1 v3 + Stage 2 v3)"
+STAGE1_PRESETS: Dict[str, Tuple[Path, str]] = {
+    PRESET_HYBRID_DEFAULT: (DEFAULT_DETECTOR_WEIGHTS, DEFAULT_HF_DETECTOR_FILE),
+    PRESET_V3_EXPERIMENTAL: (EXPERIMENTAL_DETECTOR_WEIGHTS, EXPERIMENTAL_HF_DETECTOR_FILE),
+}
+
+
+def resolve_stage1_preset(preset_name: str) -> Tuple[str, str]:
+    """Return `(local_detector_path, hf_detector_filename)` for a Stage 1 UI preset."""
+    local_path, hf_filename = STAGE1_PRESETS.get(
+        preset_name, STAGE1_PRESETS[PRESET_HYBRID_DEFAULT]
+    )
+    resolved_local = str(local_path) if local_path.exists() else ""
+    return resolved_local, hf_filename
 
 
 def _get_torch() -> Any:
@@ -506,6 +526,11 @@ def build_demo(config_path: Path = DEFAULT_CONFIG_PATH) -> Any:
                 clear_vram_btn = gr.Button("Unload Models & Clear VRAM", variant="secondary")
 
                 with gr.Accordion("2. Model Weights (Local / HF Hub)", open=True):
+                    preset_radio = gr.Radio(
+                        choices=list(STAGE1_PRESETS.keys()),
+                        value=PRESET_HYBRID_DEFAULT,
+                        label="Stage 1 Preset",
+                    )
                     det_weights = gr.Textbox(
                         label="Stage 1 OBB Weights (.pt)",
                         value=default_det,
@@ -514,7 +539,7 @@ def build_demo(config_path: Path = DEFAULT_CONFIG_PATH) -> Any:
                     clf_weights = gr.Textbox(
                         label="Stage 2 Classifier Weights (.pt)",
                         value=default_clf,
-                        placeholder="Path to species_convnext_tiny.pt",
+                        placeholder="Path to species_convnext_tiny_v3.pt",
                     )
                     enable_clf = gr.Checkbox(
                         label="Enable Stage 2 Species Classifier (ConvNeXt-Tiny)",
@@ -654,6 +679,11 @@ def build_demo(config_path: Path = DEFAULT_CONFIG_PATH) -> Any:
             ],
         )
         clear_vram_btn.click(fn=_on_clear_vram, inputs=[], outputs=[status_md])
+        preset_radio.change(
+            fn=resolve_stage1_preset,
+            inputs=[preset_radio],
+            outputs=[det_weights, hf_det_file],
+        )
         hf_btn.click(
             fn=download_weights_from_hf,
             inputs=[

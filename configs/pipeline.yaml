@@ -4,7 +4,7 @@ taxonomy_path: configs/taxonomy.yaml
 
 detector:
   backend: yolo_obb                # yolo_obb | mock
-  weights: yolo11s-obb.pt          # Replace with trained coarse OBB weights
+  weights: VehicleDetection_Runs/obb/coarse_6cls_v2_mil/weights/best.pt  # Default Stage 1 v2 (Hybrid v3.1)
   mode: realtime                   # realtime | sahi (future offline tiling)
   imgsz: 1024                      # 1024 for T4/L4 realtime; 1280 for high altitude
   conf: 0.35
@@ -15,9 +15,9 @@ detector:
 
 classifier:
   enabled: true
-  backend: mock                    # timm | mock (switch to 'timm' once classifier weights are trained)
+  backend: timm                    # timm | mock
   model_name: convnext_tiny
-  weights: null                    # Path to trained .pt checkpoint
+  weights: VehicleDetection_Runs/classifier/species_convnext_tiny_v3.pt  # Default Stage 2 v3 (8 active species)
   input_size: 128
   interval_frames: 5               # Run classifier every N frames per active Track ID
   min_crop_px: 20                  # Minimum short-side px to attempt fine-grained classification
