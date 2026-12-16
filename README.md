@@ -4,6 +4,10 @@ Modular Python package + Thin Colab Workbench (T4/L4) for detecting, tracking, a
 
 > **Release Default (`v3.1-hybrid`):** **Stage 1 `YOLO11m-OBB v2`** (`coarse_6cls_v2_mil/weights/best.pt`) paired with **Stage 2 `ConvNeXt-Tiny v3`** (`species_convnext_tiny_v3.pt`). Stage 1 `v3` (`coarse_6cls_v3/weights/best.pt`) is kept as an optional *High-Sensitivity / Experimental* preset in the Gradio UI.
 
+![Drone Vehicle OBB Detection and Tracking Demo (Default Hybrid v3.1)](assets/demo.gif)
+
+*Demo: Default Hybrid (`Stage 1 YOLO11m-OBB v2` + `Stage 2 ConvNeXt-Tiny v3`) on aerial roundabout traffic (`168811`, 250 frames / ~8.3 s) with `configs/pipeline.yaml` — showing oriented bounding boxes, heading vectors, motion trails, and temporal EMA species voting.*
+
 ---
 
 ## Architecture Highlights
